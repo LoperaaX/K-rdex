@@ -112,7 +112,8 @@ function focusDetail(){
   detail.scrollIntoView({block:stacked || $("#recordList").hidden ? "start" : "nearest"});
 }
 function matches(k,r,q){
-  const h=norm([titleOf(r),r.contenido,r.descripcion,plain(r.resumen),r.cierre,
+  const note=k==="soporte"&&r.tipo==="nota"?learningContent(r.contenido):null;
+  const h=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,r.descripcion,plain(r.resumen),r.cierre,
     r.categoria,r.aplicacion,r.modulo,r.estado,r.tipo,r.fecha,
     (k==="soporte"||k==="personal")?"":subject(r.materia_id)].filter(Boolean).join(" "));
   return norm(q).trim().split(/\s+/).every(w=>h.includes(w));
@@ -268,7 +269,7 @@ function rowHtml(k,r,showTaskType=false){
   const meta=k==="soporte"?`${r.aplicacion} · ${singular[r.tipo]||"Entrada"}`:
     k==="personal"?(r.categoria||"Personal"):
     k==="materia"?"Materia":`${showTaskType&&k==="tarea"?(r.tipo==="evaluacion"?"Evaluación":"Actividad"):subject(r.materia_id)} · ${dateText(r.fecha)}`;
-  const desc=k==="soporte"?r.descripcion||r.contenido:k==="personal"?(r.dato_clave||r.contenido):k==="clase"?r.modulo||plain(r.resumen):
+  const desc=k==="soporte"?r.descripcion||supportCopyText(r):k==="personal"?(r.dato_clave||r.contenido):k==="clase"?r.modulo||plain(r.resumen):
     k==="materia"?r.semestre:states[r.estado];
   const selected=S.selected?.k===k&&uid(S.selected.id)===uid(r.id);
   return `<button class="entry-row ${selected?"active":""}" aria-pressed="${selected}" data-open="${k}" data-id="${esc(r.id)}">
@@ -283,7 +284,7 @@ function relevantErrors(){
 function renderList(){
   const views=isUni()?uniViews:isPersonal()?{all:"Todo",fijadas:"Fijadas"}:{all:"Todo",fijadas:"Fijadas",...types};
   $("#listTitle").textContent=views[S.view]||"Entradas";
-  $("#newBtn").textContent=!isUni()?"+ Nueva entrada":
+  $("#newBtn").textContent=!isUni()?(!isPersonal()&&S.view==="nota"?"+ Nuevo aprendizaje":"+ Nueva entrada"):
     S.view==="calendario"||S.view==="actividad"?"+ Nueva actividad":
     S.view==="evaluacion"?"+ Nueva evaluación":"+ Nueva clase";
   const k=isPersonal()?"personal":!isUni()?"soporte":S.view==="clase"?"clase":"tarea";
@@ -377,9 +378,45 @@ function stepsOf(r){
   return String(r.contenido||"").split(/\r?\n/).map(x=>
     x.replace(/^\s*(?:\d+\s*[.)-]|[-*•])\s*/,"").trim()).filter(Boolean);
 }
+// Store command blocks in the existing text column and still read older plain notes.
+const learningPrefix="\u2063kx-aprendizaje:1\n";
+function learningContent(value){
+  const text=String(value||"");
+  if(text.startsWith(learningPrefix)){
+    try{
+      const {commands,notes}=JSON.parse(text.slice(learningPrefix.length));
+      if(typeof commands==="string"&&typeof notes==="string")return {commands,notes};
+    }catch{}
+  }
+  return {commands:"",notes:text};
+}
+
+function formatLearningContent(commands,notes){
+  if(!commands&&!notes.startsWith(learningPrefix))return notes;
+  return learningPrefix+JSON.stringify({commands,notes});
+}
+
+function supportCopyText(r){
+  if(r.tipo!=="nota")return r.contenido;
+  const {commands,notes}=learningContent(r.contenido);
+  return commands||notes;
+}
+
 function supportDetail(r){
   if(r.tipo==="plantilla")return templateBox(r);
   let html="";
+  if(r.tipo==="nota"){
+    const {commands,notes}=learningContent(r.contenido);
+    if(r.descripcion)html+=`<div class="box"><p class="eyebrow">Cuándo usarlo</p>
+      <div class="doc">${prose(r.descripcion)}</div></div>`;
+    if(commands)html+=`<div class="box"><p class="eyebrow">Comandos</p>
+      <pre class="doc mono">\n${esc(commands)}</pre></div>`;
+    if(notes)html+=`<div class="box"><p class="eyebrow">Qué revisar y qué hacer</p>
+      <div class="doc">${prose(notes)}</div></div>`;
+    if(r.cierre)html+=`<div class="box"><p class="eyebrow">Nota anterior</p>
+      <div class="doc">${prose(r.cierre)}</div></div>`;
+    return html||`<div class="box doc">Sin notas.</div>`;
+  }
   if(r.tipo==="proceso"){
     html+=r.descripcion?`<p class="doc">${esc(r.descripcion)}</p>`:"";
     html+=extLink(r.manual_url,"Abrir manual en Drive");
@@ -779,14 +816,13 @@ function supportHome(){
                     <span class="block text-[11px] text-zinc-400">${esc(item.aplicacion)}</span>
                     <b class="block text-xs font-semibold text-white truncate hover:underline">${esc(item.titulo)}</b>
                   </button>
-                  <button data-copy-support="${esc(item.id)}" class="pill-btn text-[11px] py-1 px-2.5 shrink-0" title="Copiar respuesta">
+                  <button data-copy-support="${esc(item.id)}" class="pill-btn text-[11px] py-1 px-2.5 shrink-0" title="Copiar contenido">
                     Copiar
                   </button>
                 </div>
               `).join("") : `<p class="text-xs text-zinc-400">Aún no hay entradas fijadas.</p>`}
             </div>
           </div>
-          <p class="text-[11px] text-zinc-500 mt-3">Copia al instante sin abrir el ticket.</p>
         </div>
       </div>
 
@@ -902,7 +938,9 @@ function renderDetail(){
         subject(r.materia_id), dateText(r.fecha), r.modulo];
     const pin = k === "soporte" || k === "personal";
     const copyLabel = k === "personal" ? "Copiar notas (C)" :
-      r.tipo === "plantilla" ? "Copiar plantilla (C)" : "Copiar contenido (C)";
+      r.tipo === "plantilla" ? "Copiar plantilla (C)" :
+      k === "soporte" && r.tipo === "nota" && learningContent(r.contenido).commands ?
+        "Copiar comandos (C)" : "Copiar contenido (C)";
     html = `<article class="max-w-3xl mx-auto space-y-5 record-detail${readingClass ? " class-detail" : ""}">
       <div class="flex flex-wrap items-center gap-2">
         ${action("back", "← Volver", "pill-btn text-xs py-1 px-3")}
@@ -912,7 +950,7 @@ function renderDetail(){
       <div class="actions">
         ${pin ? action("pin", r.fijado ? "◆ Desfijar (P)" : "Fijar (P)", "pill-btn text-xs") : ""}
         ${pin && r.contenido ? action("copy", copyLabel, "pill-btn pill-primary text-xs") : ""}
-        ${k === "soporte" && r.cierre ? action("copyend", "Copiar cierre (Shift+C)", "pill-btn text-xs") : ""}
+        ${k === "soporte" && r.tipo !== "nota" && r.cierre ? action("copyend", "Copiar cierre (Shift+C)", "pill-btn text-xs") : ""}
         ${action("edit", "Editar")}${action("delete", "Borrar", "btn danger")}
       </div>
       ${k === "personal" ? personalDetail(r) : k === "soporte" ? supportDetail(r) : academicDetail(k,r)}
@@ -1153,19 +1191,23 @@ function edit(k,r=null,preset={}){
   }else if(k==="soporte"){
     title=r?"Editar entrada":"Nueva entrada";
     const typ=r?.tipo||(Object.hasOwn(types,S.view)?S.view:"plantilla");
+    const note=r?.tipo==="nota"?learningContent(r.contenido):null;
     html=selectField("tipo","Tipo de entrada",Object.keys(types).map(v=>option(v,singular[v],typ)).join(""))+
       `<div class="grid2">${field("aplicacion","Aplicación",r?.aplicacion??S.group,"text",'required maxlength="80" list="applist"')}
       ${field("categoria","Categoría · opcional",r?.categoria,"text",'maxlength="80" list="catlist"')}</div>
       <datalist id="applist">${unique(S.data.soporte.map(a=>a.aplicacion)).map(v=>option(v,v)).join("")}</datalist>
       <datalist id="catlist">${unique(S.data.soporte.map(a=>a.categoria)).map(v=>option(v,v)).join("")}</datalist>`+
       field("titulo","Título",r?.titulo,"text",'required maxlength="200"')+
-      `<div id="procFields" class="stack">${area("descripcion","Cuándo usar este proceso",r?.descripcion)}
-      ${field("manual_url","Manual de Google Drive · enlace HTTPS",r?.manual_url,"url")}
+      `<div id="supportContext">${area("descripcion","Cuándo usarlo",r?.descripcion)}</div>
+      <div id="procFields" class="stack">${field("manual_url","Manual de Google Drive · enlace HTTPS",r?.manual_url,"url")}
       ${selectField("plantilla_ref","Plantilla vinculada",option("","Ninguna",r?.plantilla_ref)+
         S.data.soporte.filter(x=>x.tipo==="plantilla"&&uid(x.id)!==uid(r?.id)).map(x=>
           option(x.id,x.aplicacion+" · "+x.titulo,r?.plantilla_ref)).join(""))}</div>`+
-      area("contenido","Contenido",r?.contenido,'rows="7"')+
-      `<small id="supportHint"></small>`+area("cierre","Cierre del ticket · opcional",r?.cierre,'maxlength="500"');
+      `<div id="commandFields">${area("comandos","Comandos · opcional","\n"+(note?.commands||""),
+        'class="mono" rows="4" spellcheck="false" placeholder="ipconfig /all"')}</div>`+
+      area("contenido","Contenido",note?note.notes:r?.contenido,'rows="7"')+
+      `<small id="supportHint"></small>
+      <div id="ticketFields">${area("cierre","Cierre del ticket · opcional",r?.cierre,'maxlength="500"')}</div>`;
   }else if(k==="personal"){
     title=r?"Editar entrada":"Nueva entrada personal";
     html=`<div class="grid2">${field("categoria","Categoría · opcional",r?.categoria??S.group,"text",'maxlength="80" list="persCatList"')}
@@ -1216,10 +1258,24 @@ function syncFields(chosen){
   const k=S.edit?.k,el=form.elements;
   if(k==="soporte"){
     const proc=el.tipo.value==="proceso";
-    $("#procFields").hidden=!proc;
-    $("#procFields").querySelectorAll("input,textarea,select").forEach(f=>f.disabled=!proc);
-    $("#supportHint").textContent=proc?"Escribe un paso por línea.":el.tipo.value==="plantilla"?
-      "Usa {{usuario}}, {{ticket}} u otros campos tanto en el texto como en el cierre.":"Una nota admite texto libre y enlaces.";
+    const note=el.tipo.value==="nota";
+    for(const [id,visible] of [["supportContext",proc||note],["procFields",proc],["commandFields",note],
+      ["ticketFields",!note]]){
+      const group=$("#"+id);
+      group.hidden=!visible;
+      group.querySelectorAll("input,textarea,select").forEach(field=>field.disabled=!visible);
+    }
+    $("#editorTitle").textContent=S.edit.id!=null?
+      (note?"Editar aprendizaje":"Editar entrada"):(note?"Nuevo aprendizaje":"Nueva entrada");
+    el.aplicacion.previousElementSibling.textContent=note?"Sistema o herramienta":"Aplicación";
+    el.descripcion.previousElementSibling.textContent=note?"Cuándo usarlo · opcional":"Cuándo usar este proceso";
+    el.descripcion.placeholder=note?"Ej. Windows está conectado a la red, pero no tiene Internet":"";
+    el.contenido.previousElementSibling.textContent=note?"Qué revisar y qué hacer · opcional":"Contenido";
+    el.contenido.placeholder=note?"Ej. Revisa la dirección IP y la puerta de enlace.":"";
+    el.contenido.rows=note?5:7;
+    $("#supportHint").hidden=note;
+    $("#supportHint").textContent=proc?"Escribe un paso por línea.":
+      "Usa {{usuario}}, {{ticket}} u otros campos tanto en el texto como en el cierre.";
   }else if(k==="clase"){
     $("#modlist").innerHTML=unique(S.data.clase.filter(c=>c.materia_id===el.materia_id.value)
       .map(c=>c.modulo)).map(x=>option(x,x)).join("");
@@ -1245,8 +1301,15 @@ function values(){
   const k=S.edit.k;
   if(k==="name")return {nombre:d.nombre};
   if(k==="materia")return {nombre:d.nombre,semestre:d.semestre||null};
-  if(k==="soporte")return {...d,categoria:d.categoria||null,cierre:d.cierre||null,
-    manual_url:d.manual_url||null,descripcion:d.descripcion||null,plantilla_ref:d.plantilla_ref||null};
+  if(k==="soporte"){
+    const commands=form.elements.comandos.value;
+    const fields={tipo:d.tipo,aplicacion:d.aplicacion,titulo:d.titulo,categoria:d.categoria||null,
+      manual_url:d.manual_url||null,descripcion:d.descripcion||null,plantilla_ref:d.plantilla_ref||null};
+    if(d.tipo==="nota")return {...fields,contenido:formatLearningContent(commands.trim()?commands:"",d.contenido)};
+    const convertingNote=S.edit.id!=null&&find(k,S.edit.id)?.tipo==="nota";
+    return {...fields,cierre:d.cierre||null,contenido:convertingNote&&commands.trim()?
+      [commands,d.contenido].filter(Boolean).join("\n\n"):d.contenido};
+  }
   if(k==="personal"){
     const orig=S.edit.id?find("personal",S.edit.id):null;
     return {categoria:d.categoria||null,titulo:d.titulo,contenido:d.contenido||null,
@@ -1506,7 +1569,8 @@ async function act(a){
   if(a==="copytpl"||a==="copytplend")return copyTemplate(a==="copytpl"?"contenido":"cierre");
   if(a==="copy"||a==="copyend"){
     if(r.tipo==="plantilla")return copyTemplate(a==="copy"?"contenido":"cierre");
-    const text=a==="copyend"?r.cierre:r.contenido||plain(r.resumen)||r.descripcion;
+    if(a==="copyend"&&S.selected.k==="soporte"&&r.tipo==="nota")return;
+    const text=a==="copyend"?r.cierre:supportCopyText(r)||plain(r.resumen)||r.descripcion;
     if(!text)return toast("No hay texto que copiar.");
     await copyText(text);toast("Copiado al portapapeles.");
   }
@@ -1524,8 +1588,9 @@ document.addEventListener("click",e=>{
   if(d.compra){toggleCompra(d.compra);return}
   if(d.copySupport){
     const record = find("soporte", d.copySupport);
-    if (!record?.contenido) return toast("No hay texto que copiar.");
-    copyText(record.contenido).then(() => toast("Copiado al portapapeles."))
+    const text=record?supportCopyText(record):"";
+    if (!text) return toast("No hay texto que copiar.");
+    copyText(text).then(() => toast("Copiado al portapapeles."))
       .catch(err => toast(errorMessage(err)));
     return;
   }
