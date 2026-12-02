@@ -113,7 +113,7 @@ function focusDetail(){
 }
 function matches(k,r,q){
   const note=k==="soporte"&&r.tipo==="nota"?learningContent(r.contenido):null;
-  const h=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,r.descripcion,plain(r.resumen),r.cierre,
+  const h=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,note?.steps,r.descripcion,plain(r.resumen),r.cierre,
     r.categoria,r.aplicacion,r.modulo,r.estado,r.tipo,r.fecha,
     (k==="soporte"||k==="personal")?"":subject(r.materia_id)].filter(Boolean).join(" "));
   return norm(q).trim().split(/\s+/).every(w=>h.includes(w));
@@ -374,43 +374,58 @@ function linkedTemplate(r){
   const t=find("soporte",r.plantilla_ref);
   return t?.tipo==="plantilla"?t:null;
 }
-function stepsOf(r){
-  return String(r.contenido||"").split(/\r?\n/).map(x=>
+function supportSteps(text){
+  return String(text||"").split(/\r?\n/).map(x=>
     x.replace(/^\s*(?:\d+\s*[.)-]|[-*•])\s*/,"").trim()).filter(Boolean);
 }
-// Store command blocks in the existing text column and still read older plain notes.
+
+function supportChecklist(r,text){
+  const steps=supportSteps(text);
+  if(!steps.length)return "";
+  const done=S.steps.get(uid(r.id))||new Set();
+  return `<div class="box"><p class="eyebrow">Lista de comprobación · esta sesión</p>
+    <progress value="${done.size}" max="${steps.length}" aria-label="Progreso de la lista de comprobación"></progress>
+    <small>${done.size} de ${steps.length} ${steps.length===1?"paso":"pasos"}</small>
+    ${steps.map((v,i)=>`<label class="step"><input type="checkbox" data-step="${i}" ${done.has(i)?"checked":""}><span>${esc(v)}</span></label>`).join("")}
+    ${done.size?action("resetsteps","Reiniciar pasos"):""}</div>`;
+}
+
+// Store learning fields in the existing text column and still read older plain notes.
 const learningPrefix="\u2063kx-aprendizaje:1\n";
 function learningContent(value){
   const text=String(value||"");
   if(text.startsWith(learningPrefix)){
     try{
-      const {commands,notes}=JSON.parse(text.slice(learningPrefix.length));
-      if(typeof commands==="string"&&typeof notes==="string")return {commands,notes};
+      const {commands,notes,steps}=JSON.parse(text.slice(learningPrefix.length));
+      if(typeof commands==="string"&&typeof notes==="string"){
+        return {commands,notes,steps:typeof steps==="string"?steps:""};
+      }
     }catch{}
   }
-  return {commands:"",notes:text};
+  return {commands:"",notes:text,steps:""};
 }
 
-function formatLearningContent(commands,notes){
-  if(!commands&&!notes.startsWith(learningPrefix))return notes;
-  return learningPrefix+JSON.stringify({commands,notes});
+function formatLearningContent(commands,notes,steps){
+  if(!commands&&!steps&&!notes.startsWith(learningPrefix))return notes;
+  return learningPrefix+JSON.stringify({commands,notes,steps});
 }
 
 function supportCopyText(r){
   if(r.tipo!=="nota")return r.contenido;
-  const {commands,notes}=learningContent(r.contenido);
-  return commands||notes;
+  const {commands,notes,steps}=learningContent(r.contenido);
+  return commands||[notes,steps].filter(Boolean).join("\n\n");
 }
 
 function supportDetail(r){
   if(r.tipo==="plantilla")return templateBox(r);
   let html="";
   if(r.tipo==="nota"){
-    const {commands,notes}=learningContent(r.contenido);
+    const {commands,notes,steps}=learningContent(r.contenido);
     if(r.descripcion)html+=`<div class="box"><p class="eyebrow">Cuándo usarlo</p>
       <div class="doc">${prose(r.descripcion)}</div></div>`;
     if(commands)html+=`<div class="box"><p class="eyebrow">Comandos</p>
       <pre class="doc mono">\n${esc(commands)}</pre></div>`;
+    html+=supportChecklist(r,steps);
     if(notes)html+=`<div class="box"><p class="eyebrow">Qué revisar y qué hacer</p>
       <div class="doc">${prose(notes)}</div></div>`;
     if(r.cierre)html+=`<div class="box"><p class="eyebrow">Nota anterior</p>
@@ -420,12 +435,7 @@ function supportDetail(r){
   if(r.tipo==="proceso"){
     html+=r.descripcion?`<p class="doc">${esc(r.descripcion)}</p>`:"";
     html+=extLink(r.manual_url,"Abrir manual en Drive");
-    const steps=stepsOf(r),done=S.steps.get(uid(r.id))||new Set();
-    if(steps.length)html+=`<div class="box"><p class="eyebrow">Lista de comprobación · esta sesión</p>
-      <progress value="${done.size}" max="${steps.length}"></progress>
-      <small>${done.size} de ${steps.length} pasos</small>
-      ${steps.map((v,i)=>`<label class="step"><input type="checkbox" data-step="${i}" ${done.has(i)?"checked":""}><span>${esc(v)}</span></label>`).join("")}
-      ${done.size?action("resetsteps","Reiniciar pasos"):""}</div>`;
+    html+=supportChecklist(r,r.contenido);
     const linked=linkedTemplate(r);
     html+=linked?templateBox(linked,true):r.plantilla_ref?
       `<p class="muted">La plantilla vinculada ya no está disponible. Puedes cambiarla en Editar.</p>`:"";
@@ -1203,8 +1213,9 @@ function edit(k,r=null,preset={}){
       ${selectField("plantilla_ref","Plantilla vinculada",option("","Ninguna",r?.plantilla_ref)+
         S.data.soporte.filter(x=>x.tipo==="plantilla"&&uid(x.id)!==uid(r?.id)).map(x=>
           option(x.id,x.aplicacion+" · "+x.titulo,r?.plantilla_ref)).join(""))}</div>`+
-      `<div id="commandFields">${area("comandos","Comandos · opcional","\n"+(note?.commands||""),
-        'class="mono" rows="4" spellcheck="false" placeholder="ipconfig /all"')}</div>`+
+      `<div id="learningFields" class="stack">${area("comandos","Comandos · opcional","\n"+(note?.commands||""),
+        'class="mono" rows="4" spellcheck="false" placeholder="ipconfig /all"')}
+      ${area("pasos","Lista de comprobación · opcional",note?.steps,'rows="4" placeholder="Escribe un paso por línea"')}</div>`+
       area("contenido","Contenido",note?note.notes:r?.contenido,'rows="7"')+
       `<small id="supportHint"></small>
       <div id="ticketFields">${area("cierre","Cierre del ticket · opcional",r?.cierre,'maxlength="500"')}</div>`;
@@ -1259,7 +1270,7 @@ function syncFields(chosen){
   if(k==="soporte"){
     const proc=el.tipo.value==="proceso";
     const note=el.tipo.value==="nota";
-    for(const [id,visible] of [["supportContext",proc||note],["procFields",proc],["commandFields",note],
+    for(const [id,visible] of [["supportContext",proc||note],["procFields",proc],["learningFields",note],
       ["ticketFields",!note]]){
       const group=$("#"+id);
       group.hidden=!visible;
@@ -1305,10 +1316,11 @@ function values(){
     const commands=form.elements.comandos.value;
     const fields={tipo:d.tipo,aplicacion:d.aplicacion,titulo:d.titulo,categoria:d.categoria||null,
       manual_url:d.manual_url||null,descripcion:d.descripcion||null,plantilla_ref:d.plantilla_ref||null};
-    if(d.tipo==="nota")return {...fields,contenido:formatLearningContent(commands.trim()?commands:"",d.contenido)};
+    if(d.tipo==="nota")return {...fields,contenido:formatLearningContent(commands.trim()?commands:"",d.contenido,d.pasos)};
     const convertingNote=S.edit.id!=null&&find(k,S.edit.id)?.tipo==="nota";
-    return {...fields,cierre:d.cierre||null,contenido:convertingNote&&commands.trim()?
-      [commands,d.contenido].filter(Boolean).join("\n\n"):d.contenido};
+    const content=convertingNote?
+      [commands,d.contenido,form.elements.pasos.value].filter(value=>value.trim()).join("\n\n"):d.contenido;
+    return {...fields,cierre:d.cierre||null,contenido:content};
   }
   if(k==="personal"){
     const orig=S.edit.id?find("personal",S.edit.id):null;
@@ -1385,6 +1397,7 @@ async function removeCurrent(){
   try{
     const {error}=await db.from(table[k]).delete().eq("id",r.id).select("id").single();
     if(error)throw error;if(epoch!==S.epoch)return;
+    if(k==="soporte")S.steps.delete(uid(r.id));
     S.data[k]=S.data[k].filter(x=>uid(x.id)!==uid(r.id));clearSelection();render();toast("Registro borrado.");
   }finally{S.writing=false}
 }
@@ -1477,8 +1490,10 @@ async function importData(file){
       if(kind==="moto"&&moto&&rows.length===1)rows[0].id=moto.id;
       for(let i=0;i<rows.length;i+=200){
         if(epoch!==S.epoch)return;
-        const {error}=await db.from(table[kind]).upsert(rows.slice(i,i+200),{onConflict:"id"});
+        const batch=rows.slice(i,i+200);
+        const {error}=await db.from(table[kind]).upsert(batch,{onConflict:"id"});
         if(error)throw Error(`No se pudo completar la importación (${table[kind]}): ${error.message}`);
+        if(kind==="soporte"&&epoch===S.epoch)for(const row of batch)S.steps.delete(uid(row.id));
       }
     }
   }finally{
