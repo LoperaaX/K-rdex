@@ -298,6 +298,15 @@ body {
   color: var(--accent);
   font-weight: 700;
 }
+.cal-day.is-holiday {
+  border-color: #bd694d;
+  color: #ffba9e;
+  background: rgba(181, 76, 39, 0.14);
+}
+[data-theme="light"] .cal-day.is-holiday:not(.is-today) { color: #91391f; background: #faeae3; }
+.cal-holiday-label { font-size: 9px; line-height: 1.25; }
+.cal-holiday-notice { border-inline-start: 3px solid #bd694d; padding: 6px 10px; margin-top: 8px; }
+.cal-holiday-notice > span { display: block; font-size: 0.8em; }
 .cal-day.is-today {
   background: #8ab4ff;
   color: #0b1530;

@@ -499,6 +499,49 @@ async function copyTemplate(field){
 }
 
 // ───────────── Universidad ─────────────
+function easterSunday(year){
+  // Gregorian computus (Meeus/Jones/Butcher).
+  const cycle=year%19, century=Math.floor(year/100), yearInCentury=year%100;
+  const leapCenturies=Math.floor(century/4), centuryRemainder=century%4;
+  const correction=Math.floor((century-Math.floor((century+8)/25)+1)/3);
+  const lunarOffset=(19*cycle+century-leapCenturies-correction+15)%30;
+  const weekdayOffset=(32+2*centuryRemainder+2*Math.floor(yearInCentury/4)-lunarOffset-yearInCentury%4)%7;
+  const adjustment=Math.floor((cycle+11*lunarOffset+22*weekdayOffset)/451);
+  const date=lunarOffset+weekdayOffset-7*adjustment+114;
+  return new Date(year,Math.floor(date/31)-1,date%31+1,12);
+}
+
+function colombianHolidays(year){
+  // Ley 51 de 1983 y Ley 2578 de 2026, artículo 6.
+  const holidays=new Map();
+  function add(date,name,moveToMonday=false){
+    if(moveToMonday)date.setDate(date.getDate()+(8-date.getDay())%7);
+    const key=isoDay(date), names=holidays.get(key)||[];
+    holidays.set(key,[...names,name]);
+  }
+  const fixed=[
+    [1,1,"Año Nuevo"],[1,6,"Reyes Magos",true],[3,19,"San José",true],
+    [5,1,"Día del Trabajo"],[6,29,"San Pedro y San Pablo",true],
+    [7,20,"Independencia de Colombia"],[8,7,"Batalla de Boyacá"],
+    [8,15,"Asunción de la Virgen",true],[10,12,"Día de la Diversidad Étnica y Cultural",true],
+    [11,1,"Todos los Santos",true],[11,11,"Independencia de Cartagena",true],
+    [12,8,"Inmaculada Concepción"],[12,25,"Navidad"],
+  ];
+  if(year>=2026)fixed.push([7,9,"Nuestra Señora del Rosario de Chiquinquirá",true]);
+  for(const [month,day,name,monday] of fixed)add(new Date(year,month-1,day,12),name,monday);
+  const easter=easterSunday(year);
+  for(const [offset,name,monday] of [[-3,"Jueves Santo"],[-2,"Viernes Santo"],
+    [39,"Ascensión del Señor",true],[60,"Corpus Christi",true],[68,"Sagrado Corazón de Jesús",true]]){
+    add(new Date(year,easter.getMonth(),easter.getDate()+offset,12),name,monday);
+  }
+  return holidays;
+}
+
+function studyPlanActions(){
+  const link=extLink(S.user?.user_metadata?.plan_estudio_url,"Abrir plan de estudios");
+  return link?link+action("studyplan","Editar enlace del plan"):action("studyplan","Agregar plan de estudios");
+}
+
 const weekdays=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
 function scheduleSlots(matter){
   return Array.isArray(matter?.horarios?.bloques)?matter.horarios.bloques:[];
@@ -534,6 +577,7 @@ function calendar(full = false) {
   const monthTasks = scoped("tarea").filter(t => t.fecha?.startsWith(prefix))
     .sort((a,b) => a.fecha.localeCompare(b.fecha));
   const todayIso = today();
+  const holidays=colombianHolidays(y);
   const matters=S.group?S.data.materia.filter(r=>uid(r.id)===uid(S.group)):S.data.materia;
   const scheduleByDay=new Map();
 
@@ -543,13 +587,15 @@ function calendar(full = false) {
   for (let d = 1; d <= lastDate; d++) {
     const iso = `${prefix}-${String(d).padStart(2, "0")}`;
     const hasEv = monthTasks.some(t => t.fecha === iso);
-    const classes=scheduledClasses(matters,iso,(offset+d-1)%7);
+    const holiday=holidays.get(iso)?.join(" y ");
+    const classes=holiday?[]:scheduledClasses(matters,iso,(offset+d-1)%7);
     if(classes.length)scheduleByDay.set(iso,classes);
     const isToday = iso === todayIso;
     const isChosen = S.day === iso;
     cells += `
-      <button data-day="${iso}" aria-pressed="${isChosen}" aria-label="${esc(dateText(iso))}${isToday ? " (hoy)" : ""}${classes.length ? ", con clases programadas" : ""}${hasEv ? ", con entregas" : ""}" class="cal-day ${hasEv || classes.length ? "has-event" : ""} ${isToday ? "is-today" : ""} ${isChosen ? "is-chosen" : ""}">
+      <button data-day="${iso}" aria-pressed="${isChosen}" ${holiday?`title="${esc(holiday)}"`:""} aria-label="${esc(dateText(iso))}${isToday ? " (hoy)" : ""}${holiday?`, festivo: ${esc(holiday)}`:""}${classes.length ? ", con clases programadas" : ""}${hasEv ? ", con entregas" : ""}" class="cal-day ${hasEv || classes.length ? "has-event" : ""} ${holiday?"is-holiday":""} ${isToday ? "is-today" : ""} ${isChosen ? "is-chosen" : ""}">
         <span>${d}</span>
+        ${holiday ? `<small class="cal-holiday-label">Festivo</small>` : ""}
         ${classes.length && full ? `<small class="cal-class-time">${esc(classes[0].inicio)}${classes.length>1?`<span> +${classes.length-1}</span>`:""}</small>` : ""}
         ${hasEv || (classes.length && !full) ? `<span class="text-[9px] leading-none" aria-hidden="true">•</span>` : ""}
       </button>
@@ -558,6 +604,7 @@ function calendar(full = false) {
 
   const dayTasks = S.day ? monthTasks.filter(t => t.fecha === S.day) : monthTasks;
   const dayClasses=scheduleByDay.get(S.day)||[];
+  const dayHoliday=holidays.get(S.day)?.join(" y ");
 
   return `
     <div class="glass-box p-5 space-y-3 h-full">
@@ -576,10 +623,11 @@ function calendar(full = false) {
             <span class="text-zinc-300 font-medium">${S.day ? dateText(S.day) : "Agenda del mes"}</span>
             ${S.day ? `<button data-act="alldays" class="text-[11px] underline" style="color: var(--accent);">Ver mes</button>` : ""}
           </div>
-          ${S.day?`<h3 class="eyebrow calendar-section-title">Clases programadas</h3>
+          ${S.day?`${dayHoliday?`<p class="cal-holiday-notice"><strong>${esc(dayHoliday)}</strong><span>Festivo nacional · Sin clases programadas</span></p>`:
+            `<h3 class="eyebrow calendar-section-title">Clases programadas</h3>
             ${dayClasses.length?`<ul class="schedule-list">${dayClasses.map(slot=>
               `<li><span>${esc(slot.inicio)}–${esc(slot.fin)}</span><b>${esc(slot.matter.nombre)}</b></li>`).join("")}</ul>`:
-              `<p class="text-xs text-zinc-500">Sin clases programadas.</p>`}
+              `<p class="text-xs text-zinc-500">Sin clases programadas.</p>`}`}
             <h3 class="eyebrow calendar-section-title">Entregas y evaluaciones</h3>`:""}
           ${dayTasks.length ? dayTasks.map(t => `
             <button data-open="tarea" data-id="${esc(t.id)}" class="block w-full text-left text-xs p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white">
@@ -614,6 +662,7 @@ function uniHome() {
         <button data-act="newclass" class="pill-btn pill-primary text-xs">Nueva clase</button>
         <button data-act="newtask" class="pill-btn text-xs">Nueva actividad</button>
         <button data-act="neweval" class="pill-btn text-xs">Nueva evaluación</button>
+        ${studyPlanActions()}
       </div>
 
       ${matter ? `<div class="actions">${action("editsubject", "Editar materia")}${action("delsubject", "Borrar materia", "btn danger")}</div>` : ""}
@@ -1017,7 +1066,7 @@ function renderDetail(){
           <p class="text-[11px] uppercase tracking-widest font-semibold text-zinc-400">${S.group ? esc(subject(S.group)) : "Universidad"}</p>
           <h1 class="font-serif-editorial text-4xl sm:text-5xl text-white">Calendario</h1>
         </div>
-        <div class="actions">${S.group?action("editschedule","Editar horario"):""}<button type="button" data-view="resumen" class="pill-btn text-xs">← Volver a Resumen</button></div>
+        <div class="actions">${studyPlanActions()}${S.group?action("editschedule","Editar horario"):""}<button type="button" data-view="resumen" class="pill-btn text-xs">← Volver a Resumen</button></div>
       </div>
       ${calendar(true)}
     </div>`;
@@ -1259,6 +1308,11 @@ function edit(k,r=null,preset={}){
   let html="",title="";
   if(k==="name"){
     title="Tu nombre";html=field("nombre","Cómo quieres que te salude",displayName(),"text",'required maxlength="60"');
+  }else if(k==="plan"){
+    title="Plan de estudios";
+    html=field("plan_estudio_url","Enlace HTTPS",S.user?.user_metadata?.plan_estudio_url,"url",
+      'maxlength="2048" placeholder="https://…"')+
+      `<p class="muted">Deja el campo vacío para quitar el enlace.</p>`;
   }else if(k==="materia"){
     title=r?"Editar materia":"Nueva materia";
     html=field("nombre","Nombre de la materia",r?.nombre,"text",'required maxlength="100" placeholder="Cálculo 2"')+
@@ -1375,7 +1429,7 @@ form.addEventListener("change",e=>{if(["materia_id","tipo"].includes(e.target.na
 function values(){
   if(S.edit?.k==="clase")form.elements.resumen.value=rtValue();
   const d=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()]));
-  for(const k of ["manual_url","archivo_url","enlace_url"]){
+  for(const k of ["manual_url","archivo_url","enlace_url","plan_estudio_url"]){
     if(d[k]&&!httpsUrl(d[k]))throw Error("El enlace debe ser una dirección HTTPS válida.");
   }
   for(const k of ["nombre","titulo","aplicacion"]){
@@ -1383,6 +1437,7 @@ function values(){
   }
   const k=S.edit.k;
   if(k==="name")return {nombre:d.nombre};
+  if(k==="plan")return {plan_estudio_url:httpsUrl(d.plan_estudio_url)||null};
   if(k==="materia")return {nombre:d.nombre,semestre:d.semestre||null};
   if(k==="horario"){
     const bloques=[...form.querySelectorAll(".schedule-slot")].map(row=>({
@@ -1435,7 +1490,7 @@ form.onsubmit=async e=>{
   editorSaveButtons.forEach(button=>button.disabled=true);
   try{
     const v=values();
-    if(k==="name"){
+    if(k==="name"||k==="plan"){
       const {data,error}=await db.auth.updateUser({data:v});if(error)throw error;
       if(epoch!==S.epoch)return;S.user=data.user;
     }else{
@@ -1622,6 +1677,7 @@ async function act(a){
   }
   if(a==="reload"){if(!S.loading&&!S.writing)await load();return}
   if(a==="name"){$("#settings").close();return edit("name")}
+  if(a==="studyplan")return edit("plan");
   if(a==="subject")return edit("materia");
   if(a==="editsubject")return edit("materia",find("materia",S.group));
   if(a==="editschedule"){
