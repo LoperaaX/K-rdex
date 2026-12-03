@@ -537,9 +537,17 @@ function colombianHolidays(year){
   return holidays;
 }
 
-function studyPlanActions(){
-  const link=extLink(S.user?.user_metadata?.plan_estudio_url,"Abrir plan de estudios");
-  return link?link+action("studyplan","Editar enlace del plan"):action("studyplan","Agregar plan de estudios");
+const universityLinks={
+  plan:{field:"plan_estudio_url",action:"studyplan",title:"Plan de estudios",open:"Abrir plan de estudios",
+    add:"Agregar plan de estudios",edit:"Editar enlace del plan"},
+  onedrive:{field:"onedrive_carpeta_url",action:"onedrive",title:"Carpeta de OneDrive",open:"Abrir OneDrive",
+    add:"Agregar carpeta de OneDrive",edit:"Editar enlace de OneDrive"},
+};
+
+function universityLinkActions(kind){
+  const config=universityLinks[kind];
+  const link=extLink(S.user?.user_metadata?.[config.field],config.open);
+  return link?link+action(config.action,config.edit):action(config.action,config.add);
 }
 
 const weekdays=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
@@ -662,10 +670,10 @@ function uniHome() {
         <button data-act="newclass" class="pill-btn pill-primary text-xs">Nueva clase</button>
         <button data-act="newtask" class="pill-btn text-xs">Nueva actividad</button>
         <button data-act="neweval" class="pill-btn text-xs">Nueva evaluación</button>
-        ${studyPlanActions()}
+        ${universityLinkActions("plan")}${matter?"":universityLinkActions("onedrive")}
       </div>
 
-      ${matter ? `<div class="actions">${action("editsubject", "Editar materia")}${action("delsubject", "Borrar materia", "btn danger")}</div>` : ""}
+      ${matter ? `<div class="actions">${action("editsubject", "Editar materia")}${universityLinkActions("onedrive")}${action("delsubject", "Borrar materia", "btn danger")}</div>` : ""}
       ${matter ? scheduleSummary(matter) : ""}
 
       <!-- KPIs Académicos -->
@@ -1066,7 +1074,7 @@ function renderDetail(){
           <p class="text-[11px] uppercase tracking-widest font-semibold text-zinc-400">${S.group ? esc(subject(S.group)) : "Universidad"}</p>
           <h1 class="font-serif-editorial text-4xl sm:text-5xl text-white">Calendario</h1>
         </div>
-        <div class="actions">${studyPlanActions()}${S.group?action("editschedule","Editar horario"):""}<button type="button" data-view="resumen" class="pill-btn text-xs">← Volver a Resumen</button></div>
+        <div class="actions">${universityLinkActions("plan")}${universityLinkActions("onedrive")}${S.group?action("editschedule","Editar horario"):""}<button type="button" data-view="resumen" class="pill-btn text-xs">← Volver a Resumen</button></div>
       </div>
       ${calendar(true)}
     </div>`;
@@ -1308,9 +1316,10 @@ function edit(k,r=null,preset={}){
   let html="",title="";
   if(k==="name"){
     title="Tu nombre";html=field("nombre","Cómo quieres que te salude",displayName(),"text",'required maxlength="60"');
-  }else if(k==="plan"){
-    title="Plan de estudios";
-    html=field("plan_estudio_url","Enlace HTTPS",S.user?.user_metadata?.plan_estudio_url,"url",
+  }else if(Object.hasOwn(universityLinks,k)){
+    const config=universityLinks[k];
+    title=config.title;
+    html=field(config.field,"Enlace HTTPS",S.user?.user_metadata?.[config.field],"url",
       'maxlength="2048" placeholder="https://…"')+
       `<p class="muted">Deja el campo vacío para quitar el enlace.</p>`;
   }else if(k==="materia"){
@@ -1429,7 +1438,7 @@ form.addEventListener("change",e=>{if(["materia_id","tipo"].includes(e.target.na
 function values(){
   if(S.edit?.k==="clase")form.elements.resumen.value=rtValue();
   const d=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()]));
-  for(const k of ["manual_url","archivo_url","enlace_url","plan_estudio_url"]){
+  for(const k of ["manual_url","archivo_url","enlace_url",...Object.values(universityLinks).map(link=>link.field)]){
     if(d[k]&&!httpsUrl(d[k]))throw Error("El enlace debe ser una dirección HTTPS válida.");
   }
   for(const k of ["nombre","titulo","aplicacion"]){
@@ -1437,7 +1446,10 @@ function values(){
   }
   const k=S.edit.k;
   if(k==="name")return {nombre:d.nombre};
-  if(k==="plan")return {plan_estudio_url:httpsUrl(d.plan_estudio_url)||null};
+  if(Object.hasOwn(universityLinks,k)){
+    const linkField=universityLinks[k].field;
+    return {[linkField]:httpsUrl(d[linkField])||null};
+  }
   if(k==="materia")return {nombre:d.nombre,semestre:d.semestre||null};
   if(k==="horario"){
     const bloques=[...form.querySelectorAll(".schedule-slot")].map(row=>({
@@ -1490,7 +1502,7 @@ form.onsubmit=async e=>{
   editorSaveButtons.forEach(button=>button.disabled=true);
   try{
     const v=values();
-    if(k==="name"||k==="plan"){
+    if(k==="name"||Object.hasOwn(universityLinks,k)){
       const {data,error}=await db.auth.updateUser({data:v});if(error)throw error;
       if(epoch!==S.epoch)return;S.user=data.user;
     }else{
@@ -1678,6 +1690,7 @@ async function act(a){
   if(a==="reload"){if(!S.loading&&!S.writing)await load();return}
   if(a==="name"){$("#settings").close();return edit("name")}
   if(a==="studyplan")return edit("plan");
+  if(a==="onedrive")return edit("onedrive");
   if(a==="subject")return edit("materia");
   if(a==="editsubject")return edit("materia",find("materia",S.group));
   if(a==="editschedule"){
