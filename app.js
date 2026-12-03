@@ -207,8 +207,21 @@ $("#login").onsubmit=async e=>{
 };
 
 // ───────────── Navegación y lista ─────────────
+const universityIconPaths={
+  resumen:'M3 11l9-8 9 8v9h-6v-6H9v6H3z',
+  clase:'M3 5c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z M12 7v14',
+  actividad:'M4 20l2-6L17 3l4 4-11 11-6 2z M14 6l4 4',
+  evaluacion:'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8 12l3 3 5-6',
+  calendario:'M4 5h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M7 3v4m10-4v4M3 10h18',
+  entregas:'M18 8a6 6 0 0 0-12 0c0 7-2 8-3 9h18c-1-1-3-2-3-9z M10 21h4',
+};
+function universityIcon(kind,cls=""){
+  return `<svg class="uni-icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${universityIconPaths[kind]}"/></svg>`;
+}
 function navButton(attr,value,label,on,count="",matter=false){
   return `<button class="nav-item ${on?"active":""}" data-${attr}="${esc(value)}" aria-pressed="${on}" ${matter?`title="${esc(label)}"`:""}>
+    ${isUni()&&attr==="view"?universityIcon(value,"uni-nav-icon"):""}
     ${matter?`<span class="matter-name"><span>${esc(label)}</span></span>`:`<span class="truncate">${esc(label)}</span>`}
     <small class="text-xs opacity-75">${esc(count)}</small></button>`;
 }
@@ -328,7 +341,8 @@ function matterListSection(id,title,rows,emptyMessage){
   return `<section class="matter-list-section" aria-labelledby="${id}">
     <h3 id="${id}" class="eyebrow">${title}</h3>
     <div class="matter-list-rows">${rows.map(([kind,record])=>rowHtml(kind,record,true)).join("")||
-      `<p class="text-xs text-zinc-500 p-4">${S.loading?"Cargando…":emptyMessage}</p>`}</div>
+      `<div class="uni-empty">${S.loading?"":universityIcon(id==="matter-classes"?"calendario":"evaluacion")}
+        <p>${S.loading?"Cargando…":emptyMessage}</p></div>`}</div>
   </section>`;
 }
 function loadAlert(){
@@ -563,10 +577,10 @@ function scheduledClasses(matters,iso,weekday){
 }
 function scheduleSummary(matter){
   const slots=scheduleSlots(matter);
-  return `<section class="glass-box p-5 space-y-3">
+  return `<section class="glass-box uni-schedule p-5 space-y-3">
     <div class="schedule-heading"><h2 class="eyebrow">Horario semanal</h2><div class="actions">
       ${action("editschedule",slots.length?"Editar horario":"Agregar horario")}${slots.length?action("calendar","Ver calendario"):""}</div></div>
-    ${slots.length?`<p class="muted">${dateText(matter.horarios.desde)} al ${dateText(matter.horarios.hasta)}</p>
+    ${slots.length?`<p class="muted uni-schedule-dates">${universityIcon("calendario")}${dateText(matter.horarios.desde)} al ${dateText(matter.horarios.hasta)}</p>
     <ul class="schedule-list">${slots.map(slot=>`<li><b>${weekdays[slot.dia]}</b><span>${esc(slot.inicio)}–${esc(slot.fin)}</span></li>`).join("")}</ul>`:
     `<p class="muted">Aún no has registrado clases en el horario de esta materia.</p>`}
   </section>`;
@@ -660,13 +674,13 @@ function uniHome() {
   const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
 
   return `
-    <div class="max-w-4xl mx-auto space-y-5">
+    <div class="uni-dashboard max-w-4xl mx-auto">
       <div>
         <p class="text-[11px] uppercase tracking-widest font-semibold text-zinc-400">${matter ? esc(matter.semestre || "Materia") : "UNIVERSIDAD"}</p>
         <h1 class="font-serif-editorial text-4xl sm:text-5xl text-white">${matter ? esc(matter.nombre) : "Mi universidad"}</h1>
       </div>
 
-      <div class="flex flex-wrap gap-2">
+      <div class="uni-command-row flex flex-wrap gap-2">
         <button data-act="newclass" class="pill-btn pill-primary text-xs">Nueva clase</button>
         <button data-act="newtask" class="pill-btn text-xs">Nueva actividad</button>
         <button data-act="neweval" class="pill-btn text-xs">Nueva evaluación</button>
@@ -677,23 +691,26 @@ function uniHome() {
       ${matter ? scheduleSummary(matter) : ""}
 
       <!-- KPIs Académicos -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <button data-view="clase" class="glass-box glass-box-interactive p-5 text-left">
+      <div class="uni-stats grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <button data-view="clase" class="uni-stat glass-box glass-box-interactive p-5 text-left">
+          ${universityIcon("clase","uni-stat-icon")}
           <b class="font-serif-editorial text-4xl block" style="color: var(--accent);">${classes.length}</b>
           <span class="text-xs font-medium text-zinc-300">Clases</span>
         </button>
-        <button data-view="actividad" class="glass-box glass-box-interactive p-5 text-left">
+        <button data-view="actividad" class="uni-stat glass-box glass-box-interactive p-5 text-left">
+          ${universityIcon("actividad","uni-stat-icon")}
           <b class="font-serif-editorial text-4xl block" style="color: var(--accent);">${tasks.filter(t => t.tipo === "actividad").length}</b>
           <span class="text-xs font-medium text-zinc-300">Actividades</span>
         </button>
-        <button data-view="evaluacion" class="glass-box glass-box-interactive p-5 text-left">
+        <button data-view="evaluacion" class="uni-stat glass-box glass-box-interactive p-5 text-left">
+          ${universityIcon("evaluacion","uni-stat-icon")}
           <b class="font-serif-editorial text-4xl block" style="color: var(--accent);">${tasks.filter(t => t.tipo === "evaluacion").length}</b>
           <span class="text-xs font-medium text-zinc-300">Evaluaciones</span>
         </button>
       </div>
 
       <!-- Barra de Progreso General -->
-      <div class="glass-box p-5 space-y-2.5">
+      <div class="glass-box uni-progress p-5 space-y-2.5">
         <div class="flex items-center justify-between">
           <p class="text-[11px] uppercase tracking-wider font-semibold text-zinc-400">Progreso de actividades y evaluaciones</p>
           <span class="text-xs font-semibold" style="color: var(--accent);">${pct}%</span>
@@ -705,8 +722,8 @@ function uniHome() {
       </div>
 
       <!-- Bento Académico: Próximas fechas + Mini Calendario interactivo -->
-      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div class="xl:col-span-7 glass-box p-5 flex flex-col justify-between space-y-4">
+      <div class="uni-bottom">
+        <div class="glass-box uni-upcoming p-5 flex flex-col justify-between space-y-4">
           <div>
             <p class="text-[11px] uppercase tracking-wider font-semibold text-zinc-400 mb-3">Próximas fechas y entregas</p>
             <div class="divide-y divide-white/10">
@@ -720,14 +737,14 @@ function uniHome() {
                     ${states[t.estado] || "Pendiente"}
                   </button>
                 </div>
-              `).join("") : `<p class="text-xs text-zinc-400">No hay próximas entregas.</p>`}
+              `).join("") : `<div class="uni-empty">${universityIcon("entregas")}<p>No hay próximas entregas.</p></div>`}
             </div>
           </div>
           ${late.length ? `<div><p class="eyebrow">Entregas vencidas</p>${scopedTasksList(late)}</div>` : ""}
           <button data-view="calendario" class="pill-btn w-full text-xs">Abrir calendario completo</button>
         </div>
 
-        <div class="xl:col-span-5">
+        <div>
           ${calendar()}
         </div>
       </div>

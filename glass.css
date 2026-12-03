@@ -433,6 +433,82 @@ body:has(#shell:not([hidden])) .ambient-bg {
   container-type: inline-size;
 }
 
+/* Resumen de Universidad */
+#shell:has(.uni-dashboard) {
+  --uni-heading: "Bahnschrift SemiCondensed", "Arial Narrow", var(--sans);
+}
+#shell:has(.uni-dashboard) #listTitle,
+.uni-dashboard h1 { font-family: var(--uni-heading); font-weight: 450; letter-spacing: -.025em; }
+.uni-dashboard h1 { font-size: clamp(2rem, 5.5cqi, 2.75rem); line-height: 1.12; overflow-wrap: anywhere; }
+.uni-dashboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.uni-dashboard .uni-command-row { margin-top: -3px; gap: 6px; }
+.uni-dashboard :is(.uni-command-row, .actions) > :is(.btn, .pill-btn) { min-height: 30px; padding: .32rem .54rem; font-size: .7rem; }
+.uni-dashboard .uni-command-row .pill-primary { box-shadow: 0 2px 14px var(--accent-soft); }
+.uni-icon { display: inline-block; width: 16px; height: 16px; flex: none; }
+#shell:has(.uni-dashboard) .nav-item { justify-content: flex-start; gap: 7px; padding-block: 6px; }
+#shell:has(.uni-dashboard) .nav-item small { margin-inline-start: auto; }
+#shell:has(.uni-dashboard) .nav-item.active {
+  background: linear-gradient(105deg, var(--accent-soft), color-mix(in srgb, var(--accent) 29%, var(--card)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.uni-nav-icon { color: var(--accent); width: 14px; height: 14px; }
+.uni-schedule {
+  padding: 13px 16px;
+  background: linear-gradient(112deg, color-mix(in srgb, var(--accent) 8%, var(--card)), var(--card) 74%);
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+}
+.uni-schedule > :not(:first-child) { margin-top: 6px; }
+.uni-schedule .schedule-list li { padding-block: 3px; }
+.uni-schedule-dates { display: flex; align-items: center; gap: 7px; }
+.uni-stat {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 76px;
+  padding: 12px 16px;
+  border-color: var(--accent-border);
+  background: linear-gradient(112deg, var(--card), color-mix(in srgb, var(--accent) 15%, var(--card)));
+}
+.uni-stat > b { font-family: var(--uni-heading); font-size: 1.8rem; font-weight: 650; line-height: 1.1; }
+.uni-stat-icon {
+  position: absolute;
+  z-index: -1;
+  inset: auto -2px -15px auto;
+  width: 69px;
+  height: 69px;
+  padding: 11px;
+  border: 1px solid var(--accent-border);
+  border-radius: 19px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  transform: rotate(-9deg);
+  opacity: .55;
+}
+.uni-stat:nth-child(2) .uni-stat-icon { transform: rotate(9deg); }
+.uni-stat:nth-child(3) .uni-stat-icon { transform: rotate(-4deg); }
+.uni-progress {
+  padding: 12px 16px;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--accent) 26%, var(--card)), var(--card) 90%);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+.uni-progress > :not(:first-child) { margin-top: 6px; }
+.uni-empty { display: grid; justify-items: center; gap: 10px; padding: 15px 6px; text-align: center; color: var(--muted); font-size: 12px; }
+.uni-empty > svg { width: 38px; height: 38px; padding: 4px; color: var(--accent); opacity: .65; }
+.matter-list-rows:has(.uni-empty) { flex: 1; align-content: center; }
+.uni-upcoming .uni-empty { padding-block: 26px; }
+.uni-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+
+@media (min-width: 1024px) {
+  #shell:has(.uni-dashboard) { grid-template-columns: clamp(174px, 16.5vw, 224px) clamp(205px, 22vw, 304px) minmax(0, 1fr); }
+  #shell:has(.uni-dashboard) .space-switch button { padding-inline: 3px; font-size: 10px; }
+  #shell:has(.uni-dashboard) #recordList > header { padding: 12px; }
+  #shell:has(.uni-dashboard) #listTitle { font-size: 1.5rem; }
+  #detail:has(.uni-dashboard) { padding: 24px; }
+}
+@container (min-width: 520px) {
+  .uni-bottom { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+}
+
 @container (max-width: 580px) {
   .support-bento, .personal-bento {
     grid-template-columns: minmax(0, 1fr);
