@@ -207,10 +207,21 @@ $("#login").onsubmit=async e=>{
 };
 
 // ───────────── Navegación y lista ─────────────
-function navButton(attr,value,label,on,count=""){
-  return `<button class="nav-item ${on?"active":""}" data-${attr}="${esc(value)}" aria-pressed="${on}">
-    <span class="truncate">${esc(label)}</span><small class="text-xs opacity-75">${esc(count)}</small></button>`;
+function navButton(attr,value,label,on,count="",matter=false){
+  return `<button class="nav-item ${on?"active":""}" data-${attr}="${esc(value)}" aria-pressed="${on}" ${matter?`title="${esc(label)}"`:""}>
+    ${matter?`<span class="matter-name"><span>${esc(label)}</span></span>`:`<span class="truncate">${esc(label)}</span>`}
+    <small class="text-xs opacity-75">${esc(count)}</small></button>`;
 }
+function measureMatterNames(){
+  for(const label of document.querySelectorAll(".matter-name")){
+    const distance=Math.ceil(label.firstElementChild.getBoundingClientRect().width-label.clientWidth);
+    label.classList.toggle("overflows",distance>1);
+    label.style.setProperty("--matter-offset",`${-distance}px`);
+    label.style.setProperty("--matter-duration",`${Math.max(5,distance/28+3)}s`);
+  }
+}
+window.addEventListener("resize",measureMatterNames);
+document.fonts?.ready.then(measureMatterNames);
 function semKeyOf(id){return find("materia",id)?.semestre?.trim()||"Sin semestre"}
 function openSemFor(id){
   if(id)(S.semOpen??=new Set()).add(semKeyOf(id));
@@ -241,7 +252,7 @@ function semesterGroupsHtml(){
         <span class="grow">${esc(sem)}</span><small>${items.length}</small>
       </button>
       <div id="${panelId}" class="semlist" ${open?"":"hidden"}>${items.map(m=>
-        navButton("group",m.id,m.nombre,S.group===m.id,S.group===m.id?"×":"")).join("")}</div>
+        navButton("group",m.id,m.nombre,S.group===m.id,S.group===m.id?"×":"",true)).join("")}</div>
     </div>`;
   }).join("");
 }
@@ -264,6 +275,7 @@ function renderSide(){
   $("#groups").innerHTML=isUni()?semesterGroupsHtml():
     (groupSrc.map(x=>navButton("group",x,x,S.group===x,S.group===x?"×":records.filter(r => (isPersonal() ? r.categoria : r.aplicacion) === x).length)).join("")||
     `<p class="empty">Aún no hay elementos.</p>`);
+  if(isUni())measureMatterNames();
 }
 function rowHtml(k,r,showTaskType=false){
   const meta=k==="soporte"?`${r.aplicacion} · ${singular[r.tipo]||"Entrada"}`:
@@ -487,6 +499,27 @@ async function copyTemplate(field){
 }
 
 // ───────────── Universidad ─────────────
+const weekdays=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
+function scheduleSlots(matter){
+  return Array.isArray(matter?.horarios?.bloques)?matter.horarios.bloques:[];
+}
+function scheduledClasses(matters,iso,weekday){
+  return matters.flatMap(matter=>{
+    const range=matter.horarios;
+    if(!range||iso<range.desde||iso>range.hasta)return [];
+    return scheduleSlots(matter).filter(slot=>slot.dia===weekday).map(slot=>({...slot,matter}));
+  }).sort((a,b)=>a.inicio.localeCompare(b.inicio)||a.matter.nombre.localeCompare(b.matter.nombre,"es"));
+}
+function scheduleSummary(matter){
+  const slots=scheduleSlots(matter);
+  return `<section class="glass-box p-5 space-y-3">
+    <div class="schedule-heading"><h2 class="eyebrow">Horario semanal</h2><div class="actions">
+      ${action("editschedule",slots.length?"Editar horario":"Agregar horario")}${slots.length?action("calendar","Ver calendario"):""}</div></div>
+    ${slots.length?`<p class="muted">${dateText(matter.horarios.desde)} al ${dateText(matter.horarios.hasta)}</p>
+    <ul class="schedule-list">${slots.map(slot=>`<li><b>${weekdays[slot.dia]}</b><span>${esc(slot.inicio)}–${esc(slot.fin)}</span></li>`).join("")}</ul>`:
+    `<p class="muted">Aún no has registrado clases en el horario de esta materia.</p>`}
+  </section>`;
+}
 function scopedTasksList(tasks){
   return tasks.length?tasks.map(r=>keyBtn("tarea",r,
     `${dateText(r.fecha)} · ${r.titulo} · ${r.tipo==="evaluacion"?"Evaluación":"Actividad"} · ${states[r.estado]}`)).join(""):
@@ -501,6 +534,8 @@ function calendar(full = false) {
   const monthTasks = scoped("tarea").filter(t => t.fecha?.startsWith(prefix))
     .sort((a,b) => a.fecha.localeCompare(b.fecha));
   const todayIso = today();
+  const matters=S.group?S.data.materia.filter(r=>uid(r.id)===uid(S.group)):S.data.materia;
+  const scheduleByDay=new Map();
 
   let cells = ["L", "M", "X", "J", "V", "S", "D"].map(d => `<small class="text-center text-[11px] text-zinc-500 py-1">${d}</small>`).join("");
   cells += `<span></span>`.repeat(offset);
@@ -508,17 +543,21 @@ function calendar(full = false) {
   for (let d = 1; d <= lastDate; d++) {
     const iso = `${prefix}-${String(d).padStart(2, "0")}`;
     const hasEv = monthTasks.some(t => t.fecha === iso);
+    const classes=scheduledClasses(matters,iso,(offset+d-1)%7);
+    if(classes.length)scheduleByDay.set(iso,classes);
     const isToday = iso === todayIso;
     const isChosen = S.day === iso;
     cells += `
-      <button data-day="${iso}" aria-pressed="${isChosen}" aria-label="${esc(dateText(iso))}${isToday ? " (hoy)" : ""}${hasEv ? ", con entregas" : ""}" class="cal-day ${hasEv ? "has-event" : ""} ${isToday ? "is-today" : ""} ${isChosen ? "is-chosen" : ""}">
+      <button data-day="${iso}" aria-pressed="${isChosen}" aria-label="${esc(dateText(iso))}${isToday ? " (hoy)" : ""}${classes.length ? ", con clases programadas" : ""}${hasEv ? ", con entregas" : ""}" class="cal-day ${hasEv || classes.length ? "has-event" : ""} ${isToday ? "is-today" : ""} ${isChosen ? "is-chosen" : ""}">
         <span>${d}</span>
-        ${hasEv ? `<span class="text-[9px] leading-none">•</span>` : ""}
+        ${classes.length && full ? `<small class="cal-class-time">${esc(classes[0].inicio)}${classes.length>1?`<span> +${classes.length-1}</span>`:""}</small>` : ""}
+        ${hasEv || (classes.length && !full) ? `<span class="text-[9px] leading-none" aria-hidden="true">•</span>` : ""}
       </button>
     `;
   }
 
   const dayTasks = S.day ? monthTasks.filter(t => t.fecha === S.day) : monthTasks;
+  const dayClasses=scheduleByDay.get(S.day)||[];
 
   return `
     <div class="glass-box p-5 space-y-3 h-full">
@@ -530,13 +569,18 @@ function calendar(full = false) {
         <button data-act="nextmonth" aria-label="Mes siguiente" class="pill-btn py-1 px-2.5 text-xs">›</button>
       </div>
       <div class="cal-grid">${cells}</div>
-      <p class="text-[11px] text-zinc-400">Pulsa un día marcado para ver sus entregas.</p>
+      <p class="text-[11px] text-zinc-400">Selecciona un día para ver las clases y entregas.</p>
       ${S.day || full ? `
         <div class="pt-2 border-t border-white/10 space-y-1.5">
           <div class="flex items-center justify-between text-xs">
             <span class="text-zinc-300 font-medium">${S.day ? dateText(S.day) : "Agenda del mes"}</span>
             ${S.day ? `<button data-act="alldays" class="text-[11px] underline" style="color: var(--accent);">Ver mes</button>` : ""}
           </div>
+          ${S.day?`<h3 class="eyebrow calendar-section-title">Clases programadas</h3>
+            ${dayClasses.length?`<ul class="schedule-list">${dayClasses.map(slot=>
+              `<li><span>${esc(slot.inicio)}–${esc(slot.fin)}</span><b>${esc(slot.matter.nombre)}</b></li>`).join("")}</ul>`:
+              `<p class="text-xs text-zinc-500">Sin clases programadas.</p>`}
+            <h3 class="eyebrow calendar-section-title">Entregas y evaluaciones</h3>`:""}
           ${dayTasks.length ? dayTasks.map(t => `
             <button data-open="tarea" data-id="${esc(t.id)}" class="block w-full text-left text-xs p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white">
               ${esc(t.titulo)} · <span class="opacity-75">${states[t.estado] || "Pendiente"}</span>
@@ -573,6 +617,7 @@ function uniHome() {
       </div>
 
       ${matter ? `<div class="actions">${action("editsubject", "Editar materia")}${action("delsubject", "Borrar materia", "btn danger")}</div>` : ""}
+      ${matter ? scheduleSummary(matter) : ""}
 
       <!-- KPIs Académicos -->
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -972,7 +1017,7 @@ function renderDetail(){
           <p class="text-[11px] uppercase tracking-widest font-semibold text-zinc-400">${S.group ? esc(subject(S.group)) : "Universidad"}</p>
           <h1 class="font-serif-editorial text-4xl sm:text-5xl text-white">Calendario</h1>
         </div>
-        <button type="button" data-view="resumen" class="pill-btn text-xs">← Volver a Resumen</button>
+        <div class="actions">${S.group?action("editschedule","Editar horario"):""}<button type="button" data-view="resumen" class="pill-btn text-xs">← Volver a Resumen</button></div>
       </div>
       ${calendar(true)}
     </div>`;
@@ -1182,8 +1227,28 @@ const area=(name,label,value="",attrs="")=>
   `<label class="field"><span>${esc(label)}</span><textarea name="${name}" ${attrs}>${esc(value)}</textarea></label>`;
 const selectField=(name,label,options)=>
   `<label class="field"><span>${esc(label)}</span><select name="${name}">${options}</select></label>`;
+function scheduleRow(slot={dia:0,inicio:"",fin:""}){
+  return `<fieldset class="schedule-slot">
+    ${selectField("dia","Día",weekdays.map((day,i)=>option(i,day,slot.dia)).join(""))}
+    ${field("inicio","Desde",slot.inicio,"time","required")}
+    ${field("fin","Hasta",slot.fin,"time","required")}
+    <button type="button" class="btn" data-remove-slot aria-label="Quitar bloque de horario">Quitar</button>
+  </fieldset>`;
+}
 const form=$("#editForm");
 const editorSaveButtons=[$("#saveTop"),$("#save")];
+form.addEventListener("click",e=>{
+  const button=e.target.closest("[data-add-slot],[data-remove-slot]");
+  if(!button||S.writing)return;
+  if(button.hasAttribute("data-add-slot")){
+    const slots=$("#scheduleSlots");
+    slots.insertAdjacentHTML("beforeend",scheduleRow());
+    slots.lastElementChild.querySelector("select").focus();
+  }else{
+    button.closest("fieldset").remove();
+    form.querySelector("[data-add-slot]").focus();
+  }
+});
 function edit(k,r=null,preset={}){
   if(S.writing||S.loading)return toast("Espera a que termine la operación.");
   if((k==="clase"||k==="tarea")&&!S.data.materia.length){
@@ -1198,6 +1263,13 @@ function edit(k,r=null,preset={}){
     title=r?"Editar materia":"Nueva materia";
     html=field("nombre","Nombre de la materia",r?.nombre,"text",'required maxlength="100" placeholder="Cálculo 2"')+
       field("semestre","Semestre o periodo",r?.semestre,"text",'maxlength="80" placeholder="2026-2"');
+  }else if(k==="horario"){
+    title="Horario semanal";
+    html=`<p class="muted">${esc(r.nombre)}</p><div class="grid2">
+      ${field("desde","Inicio del período",r.horarios?.desde,"date")}
+      ${field("hasta","Fin del período",r.horarios?.hasta,"date")}</div>
+      <div id="scheduleSlots" class="stack">${scheduleSlots(r).map(scheduleRow).join("")}</div>
+      <button type="button" class="btn" data-add-slot>Añadir día y hora</button>`;
   }else if(k==="soporte"){
     title=r?"Editar entrada":"Nueva entrada";
     const typ=r?.tipo||(Object.hasOwn(types,S.view)?S.view:"plantilla");
@@ -1312,6 +1384,19 @@ function values(){
   const k=S.edit.k;
   if(k==="name")return {nombre:d.nombre};
   if(k==="materia")return {nombre:d.nombre,semestre:d.semestre||null};
+  if(k==="horario"){
+    const bloques=[...form.querySelectorAll(".schedule-slot")].map(row=>({
+      dia:Number(row.querySelector('[name="dia"]').value),
+      inicio:row.querySelector('[name="inicio"]').value,
+      fin:row.querySelector('[name="fin"]').value,
+    })).sort((a,b)=>a.dia-b.dia||a.inicio.localeCompare(b.inicio));
+    if(!bloques.length)return {horarios:null};
+    if(!d.desde||!d.hasta||d.desde>d.hasta)throw Error("Indica un período de fechas válido.");
+    if(bloques.some(b=>!b.inicio||!b.fin||b.inicio>=b.fin))throw Error("Cada clase debe terminar después de su hora de inicio.");
+    if(bloques.some((b,i)=>i&&bloques[i-1].dia===b.dia&&bloques[i-1].fin>b.inicio))
+      throw Error("Hay bloques de esta materia que se cruzan el mismo día.");
+    return {horarios:{desde:d.desde,hasta:d.hasta,bloques}};
+  }
   if(k==="soporte"){
     const commands=form.elements.comandos.value;
     const fields={tipo:d.tipo,aplicacion:d.aplicacion,titulo:d.titulo,categoria:d.categoria||null,
@@ -1354,9 +1439,10 @@ form.onsubmit=async e=>{
       const {data,error}=await db.auth.updateUser({data:v});if(error)throw error;
       if(epoch!==S.epoch)return;S.user=data.user;
     }else{
-      const data=await saveRow(k,id,v);if(epoch!==S.epoch)return;
-      upsertLocal(k,data);
-      if(k==="moto"){
+      const target=k==="horario"?"materia":k;
+      const data=await saveRow(target,id,v);if(epoch!==S.epoch)return;
+      upsertLocal(target,data);
+      if(k==="moto"||k==="horario"){
         /* solo refresca el widget; sin selección ni reinicio de filtros */
       }else{
       resetFilters();
@@ -1538,6 +1624,12 @@ async function act(a){
   if(a==="name"){$("#settings").close();return edit("name")}
   if(a==="subject")return edit("materia");
   if(a==="editsubject")return edit("materia",find("materia",S.group));
+  if(a==="editschedule"){
+    const matter=find("materia",S.group);
+    if(!matter)return;
+    if(!Object.hasOwn(matter,"horarios"))return toast("Falta activar los horarios en la base de datos.");
+    return edit("horario",matter);
+  }
   if(a==="moto")return edit("moto",S.data.moto[0]||null);
   if(a==="bumpmoto"){
     const moto = S.data.moto[0];
@@ -1624,13 +1716,18 @@ document.addEventListener("click",e=>{
     else S.semOpen.add(d.semtoggle);
     b.setAttribute("aria-expanded",String(!open));
     document.getElementById(b.getAttribute("aria-controls")).hidden=open;
+    if(!open)measureMatterNames();
     return;
   }
   if("group" in d){
     S.group=uid(S.group)===uid(d.group)?"":d.group;openSemFor(S.group);changeView(isUni()?"resumen":S.view);return;
   }
   if("chip" in d){S.chip=d.chip;renderList();return}
-  if(d.day){S.day=S.day===d.day?"":d.day;renderDetail();return}
+  if(d.day){
+    S.day=S.day===d.day?"":d.day;renderDetail();
+    if(document.activeElement===document.body)$("#detail").querySelector(`[data-day="${d.day}"]`)?.focus({preventScroll:true});
+    return;
+  }
   if(d.open){
     if($("#palette").open){
       $("#palette").close();resetFilters();

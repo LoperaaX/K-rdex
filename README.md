@@ -13,6 +13,8 @@ y mantenimiento de la moto. Supabase gestiona el acceso y los datos.
 
 La rama `main` se despliega en [Vercel](https://mikardex.vercel.app/).
 
+Antes de desplegar los horarios de Universidad, ejecuta `horarios.sql` en el SQL Editor del proyecto de Supabase. Los bloques semanales se guardan por materia y aparecen en el calendario entre las fechas de inicio y fin del período.
+
 ## Uso
 
 La interfaz se sirve como archivos estáticos. Si cambias las clases de Tailwind usadas en `index.html` o `app.js`, regenera la hoja de estilos con `npx tailwindcss@3.4.17 --content "index.html,app.js" --output glass-utilities.css`.

@@ -212,6 +212,26 @@ body {
   font-weight: 500;
 }
 
+.semlist { grid-template-columns: minmax(0, 1fr); }
+.matter-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.matter-name > span { display: inline-block; white-space: nowrap; }
+.matter-name + small:not(:empty) { margin-inline-start: 8px; }
+.nav-item:is(:hover, :focus-visible) .matter-name.overflows > span {
+  animation: matter-name-scroll var(--matter-duration) ease-in-out infinite alternate;
+}
+@keyframes matter-name-scroll {
+  0%, 16% { transform: translateX(0); }
+  84%, 100% { transform: translateX(var(--matter-offset)); }
+}
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .matter-name > span { white-space: normal; overflow-wrap: anywhere; }
+  .nav-item:is(:hover, :focus-visible) .matter-name.overflows > span { animation: none; }
+}
+
 .entry-row {
   display: grid;
   gap: 3px;
@@ -286,6 +306,29 @@ body {
 }
 .cal-day.is-chosen {
   box-shadow: 0 0 0 2px var(--accent);
+}
+.cal-class-time { font-size: 10px; white-space: nowrap; }
+.calendar-section-title { padding-top: 0.65rem; }
+.schedule-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.schedule-list { display: grid; gap: 6px; }
+.schedule-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 0; }
+.schedule-list li + li { border-top: 1px solid var(--line); }
+.schedule-list li > span { color: var(--accent); font-variant-numeric: tabular-nums; }
+.schedule-slot {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.schedule-slot :is(input, select) { min-width: 0; width: 100%; }
+@media (max-width: 520px) {
+  .schedule-slot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .schedule-slot label:first-child { grid-column: 1 / -1; }
+  .cal-class-time { font-size: 9px; }
+  .cal-class-time span { display: none; }
 }
 
 /* Donut SVG */
