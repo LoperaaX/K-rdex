@@ -363,6 +363,7 @@ function loadAlert(){
     ${action("reload","Reintentar")}</div>`;
 }
 function render(){
+  closeRecordMenu();
   if(!S.user)return;
   renderSide(); renderList(); renderDetail();
 }
@@ -1979,6 +1980,107 @@ async function act(a){
   }
 }
 function run(a){Promise.resolve(act(a)).catch(e=>toast(errorMessage(e)))}
+
+const recordMenu=$("#record-menu");
+const recordMenuTarget='#items .entry-row[data-open][data-id], #detail .moto-service';
+let recordMenuTrigger=null;
+
+function recordMenuActions(target){
+  if(target.matches(".moto-service")){
+    const service=target.querySelector('[data-act^="service-"]');
+    const history=target.querySelector('[data-open="mantenimiento"]');
+    const actions=[[service.textContent,()=>service.click()]];
+    if(history)actions.push([history.textContent,()=>history.click()]);
+    const odometer=$("#moto-km");
+    if(odometer&&!odometer.disabled)actions.push(["Actualizar km",()=>odometer.focus()]);
+    return actions;
+  }
+  const {open:kind,id}=target.dataset;
+  const record=find(kind,id);
+  if(!record)return [];
+  const actions=[["Abrir",()=>openRecord(kind,id)],["Editar",()=>edit(kind,record)]];
+  if(kind==="soporte"||kind==="personal"){
+    actions.push([record.fijado?"Desfijar":"Fijar",()=>saveDashboardRecord(kind,record,{fijado:!record.fijado})]);
+  }
+  if(["soporte","personal","mantenimiento"].includes(kind)&&record.tipo!=="plantilla"){
+    const content=supportCopyText(record);
+    if(content)actions.push(["Copiar contenido",async()=>{
+      await copyText(content);
+      toast("Copiado al portapapeles.");
+    }]);
+  }
+  if(kind==="tarea"&&record.estado!=="completada"){
+    actions.push(["Marcar completada",()=>saveDashboardRecord(kind,record,{estado:"completada"})]);
+  }
+  return actions;
+}
+function closeRecordMenu(restoreFocus=false){
+  if(recordMenu.hidden)return;
+  recordMenu.hidden=true;
+  recordMenu.replaceChildren();
+  if(restoreFocus&&recordMenuTrigger?.isConnected)recordMenuTrigger.focus({preventScroll:true});
+  recordMenuTrigger=null;
+}
+function openRecordMenu(target, x, y){
+  const actions=recordMenuActions(target);
+  if(!actions.length)return false;
+  closeRecordMenu();
+  recordMenuTrigger=target.matches("button")?target:target.querySelector("button");
+  for(const [label,invoke] of actions){
+    const item=document.createElement("button");
+    item.type="button";
+    item.setAttribute("role","menuitem");
+    item.tabIndex=-1;
+    item.textContent=label;
+    item.onclick=async()=>{
+      closeRecordMenu(true);
+      try{await invoke()}catch(err){toast(errorMessage(err))}
+    };
+    recordMenu.append(item);
+  }
+  recordMenu.hidden=false;
+  const viewport=document.documentElement;
+  const margin=8;
+  recordMenu.style.left=Math.max(margin,Math.min(x,viewport.clientWidth-recordMenu.offsetWidth-margin))+"px";
+  recordMenu.style.top=Math.max(margin,Math.min(y,viewport.clientHeight-recordMenu.offsetHeight-margin))+"px";
+  recordMenu.firstElementChild.focus({preventScroll:true});
+  return true;
+}
+function contextMenuTarget(target){
+  if(!S.user||S.loading||S.writing||target.closest('a, input, textarea, select, [contenteditable]'))return null;
+  return target.closest(recordMenuTarget);
+}
+document.addEventListener("contextmenu",e=>{
+  const target=contextMenuTarget(e.target);
+  if(!target){closeRecordMenu();return}
+  const rect=e.target.getBoundingClientRect();
+  if(openRecordMenu(target,e.clientX||rect.left,e.clientY||rect.bottom))e.preventDefault();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key!=="ContextMenu"&&!(e.shiftKey&&e.key==="F10"))return;
+  const target=contextMenuTarget(e.target);
+  if(!target)return;
+  const rect=e.target.getBoundingClientRect();
+  if(openRecordMenu(target,rect.left,rect.bottom))e.preventDefault();
+});
+recordMenu.addEventListener("keydown",e=>{
+  e.stopPropagation();
+  if(e.key==="Tab"){closeRecordMenu(true);return}
+  if(e.key==="Escape"){e.preventDefault();closeRecordMenu(true);return}
+  const items=[...recordMenu.children];
+  const index=items.indexOf(e.target);
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    e.preventDefault();
+    const step=e.key==="ArrowDown"?1:-1;
+    items[(index+step+items.length)%items.length].focus();
+  }else if(e.key==="Home"||e.key==="End"){
+    e.preventDefault();
+    (e.key==="Home"?items[0]:items.at(-1)).focus();
+  }
+});
+document.addEventListener("pointerdown",e=>{if(!recordMenu.contains(e.target))closeRecordMenu()});
+document.addEventListener("scroll",e=>{if(e.target!==recordMenu)closeRecordMenu(true)},{capture:true,passive:true});
+window.addEventListener("resize",()=>closeRecordMenu(true));
 
 document.addEventListener("click",e=>{
   const b=e.target.closest("button, .donut-seg[data-group]");if(!b)return;
