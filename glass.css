@@ -699,6 +699,7 @@ dialog::backdrop {
 .moto-service[data-due] .moto-service-number { color: light-dark(#a12d22, #ff9e8e); }
 .moto-service[data-due] .moto-service-progress span { background: light-dark(#a12d22, #ff9e8e); }
 .moto-service dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; font-size: .81rem; }
+.moto-service .moto-planned-service { margin-top: .85rem; }
 .moto-service dt { color: var(--muted); }
 .moto-service dd { font-variant-numeric: tabular-nums; }
 .moto-service-actions { margin-top: .85rem; }

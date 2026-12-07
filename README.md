@@ -15,7 +15,7 @@ La rama `main` se despliega en [Vercel](https://mikardex.vercel.app/).
 
 Antes de desplegar los horarios de Universidad, ejecuta `horarios.sql` en el SQL Editor del proyecto de Supabase. Los bloques semanales se guardan por materia y aparecen en el calendario entre las fechas de inicio y fin del período.
 
-Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql`, `mantenimiento-kilometraje.sql` y `mantenimiento-seguimiento.sql` en ese orden en el SQL Editor de Supabase. El panel fijo comparte el odómetro del garaje y muestra los plazos de aceite y filtro de aire. Cada cambio del panel requiere el kilometraje del servicio y su intervalo.
+Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql`, `mantenimiento-kilometraje.sql`, `mantenimiento-seguimiento.sql` y `mantenimiento-programado.sql` en ese orden en el SQL Editor de Supabase. El panel fijo comparte el odómetro del garaje y muestra los plazos de aceite y filtro de aire. Cada cambio del panel requiere el kilometraje del servicio y su intervalo. Al guardar un cambio programado como realizado, el intervalo comienza en el kilometraje real que se registre.
 
 ## Uso
 

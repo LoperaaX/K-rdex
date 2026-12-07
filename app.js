@@ -855,6 +855,7 @@ function maintenanceHistory(){
     b.created_at.localeCompare(a.created_at));
 }
 function maintenanceMeta(r){
+  if(r.programado)return ["Programado",r.fecha?dateText(r.fecha):"",formatKm(r.km)+" km"].filter(Boolean).join(" · ");
   return [dateText(r.fecha),r.km==null?"":formatKm(r.km)+" km"].filter(Boolean).join(" · ");
 }
 function nextMaintenanceDate(fecha, cantidad, unidad){
@@ -922,7 +923,8 @@ function motoHome(){
   </section>`;
 }
 function latestRecurringService(kind){
-  return maintenanceHistory().filter(r=>r.seguimiento===kind).sort((a,b)=>b.km-a.km)[0];
+  return maintenanceHistory().filter(r=>r.seguimiento===kind)
+    .sort((a,b)=>Number(!!b.programado)-Number(!!a.programado)||b.km-a.km)[0];
 }
 function recurringServiceCard(kind,currentKm){
   const record=latestRecurringService(kind);
@@ -932,12 +934,22 @@ function recurringServiceCard(kind,currentKm){
     <h2>${label}</h2><p class="muted">Pendiente de configurar</p><div class="moto-service-actions">${button}</div>
   </section>`;
 
-  const target=record.km+record.intervalo_km;
-  const validReading=currentKm!=null&&currentKm>=record.km;
+  const target=record.programado?record.km:record.km+record.intervalo_km;
+  const validReading=currentKm!=null&&(record.programado||currentKm>=record.km);
   const remaining=validReading?target-currentKm:null;
-  const progress=validReading?Math.min(100,Math.round(100*(currentKm-record.km)/record.intervalo_km)):0;
   const status=remaining==null?"Actualiza el odómetro":remaining<0?"de atraso":remaining===0?"Alcanzaste el intervalo":"restantes";
   const number=remaining==null?formatKm(target)+" km":remaining===0?"Toca ahora":formatKm(Math.abs(remaining))+" km";
+  if(record.programado)return `<section class="glass-box moto-service" ${remaining!=null&&remaining<=0?"data-due":""}>
+    <h2>${label}</h2>
+    <p class="moto-service-number font-serif-editorial">${number}</p>
+    <p class="muted">${status}</p>
+    <dl class="moto-planned-service"><div><dt>Cambio programado</dt><dd>${formatKm(target)} km</dd></div>
+      <div><dt>Después, cada</dt><dd>${formatKm(record.intervalo_km)} km</dd></div></dl>
+    <div class="moto-service-actions">${button}
+      ${keyBtn("mantenimiento",record,"Ver programación","pill-btn")}
+    </div>
+  </section>`;
+  const progress=validReading?Math.min(100,Math.round(100*(currentKm-record.km)/record.intervalo_km)):0;
   return `<section class="glass-box moto-service" ${remaining!=null&&remaining<=0?"data-due":""}>
     <h2>${label}</h2>
     <p class="moto-service-number font-serif-editorial">${number}</p>
@@ -977,6 +989,11 @@ async function saveMotoOdometer(e){
   }
 }
 function maintenanceDetail(r){
+  if(r.programado)return `<section class="glass-box p-5 space-y-3">
+    <h2 class="eyebrow">Cambio programado</h2>
+    <p>${esc(r.contenido)}</p>
+    <p>Programado a los <b>${formatKm(r.km)} km</b>. Después del cambio, el intervalo será de <b>${formatKm(r.intervalo_km)} km</b>.</p>
+  </section>`;
   return `<section class="glass-box p-5 space-y-3">
     <h2 class="eyebrow">Trabajos realizados</h2>
     <ul class="maintenance-work">${r.contenido.split(/\r?\n/).filter(line=>line.trim()).map(line=>`<li>${esc(line.trim())}</li>`).join("")}</ul>
@@ -1228,7 +1245,7 @@ function renderDetail(){
         ${pin ? action("pin", r.fijado ? "◆ Desfijar (P)" : "Fijar (P)", "pill-btn text-xs") : ""}
         ${pin && r.contenido ? action("copy", copyLabel, "pill-btn pill-primary text-xs") : ""}
         ${k === "soporte" && r.tipo !== "nota" && r.cierre ? action("copyend", "Copiar cierre (Shift+C)", "pill-btn text-xs") : ""}
-        ${action("edit", "Editar")}${action("delete", "Borrar", "btn danger")}
+        ${action("edit", r.programado?"Editar programación":"Editar")}${action("delete", "Borrar", "btn danger")}
       </div>
       ${k === "mantenimiento" ? maintenanceDetail(r) : k === "personal" ? personalDetail(r) : k === "soporte" ? supportDetail(r) : academicDetail(k,r)}
     </article>`;
@@ -1533,18 +1550,21 @@ function edit(k,r=null,preset={}){
   }else if(k==="mantenimiento"){
     const tracking=r?.seguimiento||preset.seguimiento||"";
     const recurring=recurringServices[tracking];
-    title=r?"Editar mantenimiento":"Registrar mantenimiento";
+    const completing=!!(r?.programado&&preset.completar);
+    const planned=!!(r?.programado&&!completing);
+    S.edit.programado=planned;
+    title=completing?"Registrar cambio realizado":planned?"Editar programación":r?"Editar mantenimiento":"Registrar mantenimiento";
     html=selectField("seguimiento","Seguimiento fijo",option("","Solo historial",tracking)+
       Object.entries(recurringServices).map(([key,service])=>option(key,service.label,tracking)).join(""))+
       field("titulo","Mantenimiento",r?.titulo??recurring?.title,"text",'required maxlength="200" placeholder="Mantenimiento general"')+
-      `<div class="grid2">${field("fecha","Fecha · si la conoces",r?r.fecha:preset.fecha===null?"":today(),"date")}
-        ${field("km","Kilometraje del servicio",r?r.km:preset.km,"number",'min="0" max="2147483647" step="1" placeholder="17000"')}</div>`+
-      area("contenido","Trabajos realizados · uno por línea",r?.contenido??recurring?.work,'required maxlength="8000" rows="6" placeholder="Se desmontó, limpió y engrasó la tijera trasera."')+
+      `<div class="grid2">${field("fecha","Fecha · si la conoces",completing?today():r?r.fecha:preset.fecha===null?"":today(),"date")}
+        ${field("km",planned?"Kilometraje programado":"Kilometraje del servicio",completing?preset.km:r?r.km:preset.km,"number",'min="0" max="2147483647" step="1" placeholder="17000"')}</div>`+
+      area("contenido",planned?"Nota de la programación":"Trabajos realizados · uno por línea",completing?recurring.work:r?.contenido??recurring?.work,'required maxlength="8000" rows="6"')+
       `<fieldset class="maintenance-plan"><legend>Próximo mantenimiento · opcional</legend><div class="grid2">
         ${field("plazo_cantidad","Cantidad",r?.plazo_cantidad,"number",'min="1" max="365" step="1" placeholder="3"')}
         ${selectField("plazo_unidad","Unidad",option("","Selecciona una unidad",r?.plazo_unidad)+
           Object.entries(serviceIntervals).map(([key,[,label]])=>option(key,label,r?.plazo_unidad)).join(""))}
-      </div>${field("intervalo_km","Intervalo desde este servicio (km)",r?r.intervalo_km:preset.intervalo_km,"number",'min="1" max="2147483647" step="1" placeholder="2500"')}</fieldset>`;
+      </div>${field("intervalo_km",planned?"Intervalo después del cambio (km)":"Intervalo desde este servicio (km)",r?r.intervalo_km:preset.intervalo_km,"number",'min="1" max="2147483647" step="1" placeholder="2500"')}</fieldset>`;
   }else if(k==="moto"){
     title="Garaje moto";
     html=`<div class="grid2">${field("km_actual","Kilometraje actual",r?.km_actual,"number",'min="0" step="1"')}
@@ -1665,7 +1685,9 @@ function values(){
   if(k==="moto")return {km_actual:d.km_actual?Number(d.km_actual):null,
     km_objetivo:d.km_objetivo?Number(d.km_objetivo):null,nota:d.nota||null};
   if(k==="mantenimiento"){
-    if(!d.contenido)throw Error("Escribe al menos un trabajo realizado.");
+    const programado=S.edit.programado;
+    if(!d.contenido)throw Error(programado?"Escribe una nota para la programación.":"Escribe al menos un trabajo realizado.");
+    if(programado&&!d.seguimiento)throw Error("Selecciona el servicio de la programación.");
     if(d.seguimiento&&(d.km===""||!d.intervalo_km))throw Error("Indica el kilometraje del cambio y el intervalo para activar el seguimiento fijo.");
     if(!d.fecha&&d.km==="")throw Error("Indica la fecha o el kilometraje del mantenimiento.");
     if(Boolean(d.plazo_cantidad)!==Boolean(d.plazo_unidad))throw Error("Indica la cantidad y la unidad del próximo mantenimiento.");
@@ -1673,7 +1695,7 @@ function values(){
     if(d.intervalo_km&&d.km==="")throw Error("Indica el kilometraje del mantenimiento para calcular el próximo servicio.");
     return {titulo:d.titulo,fecha:d.fecha||null,contenido:d.contenido,km:d.km===""?null:Number(d.km),
       plazo_cantidad:d.plazo_cantidad?Number(d.plazo_cantidad):null,plazo_unidad:d.plazo_unidad||null,
-      intervalo_km:d.intervalo_km?Number(d.intervalo_km):null,seguimiento:d.seguimiento||null};
+      intervalo_km:d.intervalo_km?Number(d.intervalo_km):null,seguimiento:d.seguimiento||null,programado};
   }
   if(k==="clase")return {...d,modulo:d.modulo||null,archivo_url:d.archivo_url||null};
   return {...d,clase_id:d.clase_id||null,fecha:d.fecha||null,
@@ -1901,6 +1923,7 @@ async function act(a){
   if(a==="service-aceite"||a==="service-filtro_aire"){
     const seguimiento=a.slice("service-".length);
     const last=latestRecurringService(seguimiento);
+    if(last?.programado)return edit("mantenimiento",last,{completar:true,km:S.data.moto[0]?.km_actual});
     return edit("mantenimiento",null,{seguimiento,fecha:last?today():null,
       km:last?S.data.moto[0]?.km_actual:null,intervalo_km:last?.intervalo_km});
   }
