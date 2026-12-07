@@ -177,8 +177,9 @@ dialog::backdrop {background:#08090bb8}
 .modalhead {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}
 .end {justify-content:flex-end}
 #results {max-height:45vh;overflow:auto;margin-top:10px}
-#toast {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:100;
-  padding:10px 15px;border-radius:10px;background:var(--text);color:var(--bg);box-shadow:var(--shadow);max-width:90vw}
+#toast {position:fixed;top:calc(16px + env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);z-index:100;
+  width:max-content;max-width:min(32rem, calc(100% - 32px));padding:10px 15px;border-radius:10px;
+  background:var(--text);color:var(--bg);box-shadow:var(--shadow);text-align:center;overflow-wrap:anywhere;pointer-events:none}
 /*ANIM*/
 button,.pill,input,textarea,select {transition:transform .15s ease,box-shadow .15s ease,
   background-color .18s ease,border-color .18s ease,color .15s ease,opacity .15s ease}
