@@ -677,3 +677,35 @@ dialog::backdrop {
 }
 .maintenance-work li + li { margin-block-start: .25rem; }
 .maintenance-plan legend { margin-block-end: .5rem; }
+.moto-panel { max-width: 64rem; margin-inline: auto; display: grid; gap: 1rem; }
+.moto-panel-heading, .moto-odometer-controls, .moto-service-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+.moto-odometer, .moto-service { padding: 1rem; }
+.moto-odometer label { display: block; font-weight: 600; margin-bottom: .5rem; }
+.moto-odometer-input { position: relative; width: min(100%, 12rem); }
+.moto-odometer-input input { width: 100%; padding-inline-end: 2.7rem; appearance: textfield; font-size: 1rem; }
+.moto-odometer-input input::-webkit-inner-spin-button { appearance: none; }
+.moto-odometer-input span { position: absolute; right: .8rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.moto-odometer-controls button, .moto-service-actions button { min-height: 2.75rem; }
+.moto-service-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.moto-service h2 { color: var(--accent); font-size: 1rem; font-weight: 600; margin-bottom: .5rem; }
+.moto-service-number { font-size: clamp(1.65rem, 3vw, 2.4rem); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.moto-service-progress { height: .45rem; margin-block: .85rem; overflow: hidden; border-radius: 1rem; background: var(--line); }
+.moto-service-progress span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.moto-service[data-due] .moto-service-number { color: light-dark(#a12d22, #ff9e8e); }
+.moto-service[data-due] .moto-service-progress span { background: light-dark(#a12d22, #ff9e8e); }
+.moto-service dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; font-size: .81rem; }
+.moto-service dt { color: var(--muted); }
+.moto-service dd { font-variant-numeric: tabular-nums; }
+.moto-service-actions { margin-top: .85rem; }
+.moto-record { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+@media (max-width: 1023px) {
+  #shell:has(.moto-panel) #recordList { order: 1; }
+}
+@media (max-width: 540px) {
+  .moto-service-grid { grid-template-columns: minmax(0, 1fr); }
+}
