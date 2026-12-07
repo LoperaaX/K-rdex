@@ -73,6 +73,7 @@
           <button data-space="uni" aria-pressed="false">Universidad</button>
           <button data-space="personal" aria-pressed="false">Personal</button>
         </div>
+        <button id="todayNav" type="button" class="nav-item today-nav" data-act="today" aria-pressed="false">Hoy</button>
         <button data-act="search" class="w-full glass-input flex items-center justify-between text-xs text-zinc-400 hover:border-white/25 cursor-pointer">
           <span>Buscar…</span>
           <span class="kbd">Ctrl / ⌘ K</span>
@@ -197,6 +198,14 @@
   <div class="modalhead"><h2>Buscar en <span id="paletteSpaceName"></span></h2><button class="closebtn" data-act="palclose"><span>Cerrar</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <input id="pq" type="search" placeholder="Escribe un título, aplicación, materia o categoría…" aria-label="Buscar">
   <div id="results"></div>
+</dialog>
+
+<dialog id="receiptDialog" aria-labelledby="receiptTitle">
+  <div class="modalhead">
+    <h2 id="receiptTitle">Foto de la factura</h2>
+    <form method="dialog"><button class="btn" type="submit">Cerrar</button></form>
+  </div>
+  <img class="receipt-image" alt="Foto adjunta de la factura del mantenimiento">
 </dialog>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>

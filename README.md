@@ -17,6 +17,8 @@ Antes de desplegar los horarios de Universidad, ejecuta `horarios.sql` en el SQL
 
 Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql`, `mantenimiento-kilometraje.sql`, `mantenimiento-seguimiento.sql` y `mantenimiento-programado.sql` en ese orden en el SQL Editor de Supabase. El panel fijo comparte el odómetro del garaje y muestra los plazos de aceite y filtro de aire. Cada cambio del panel requiere el kilometraje del servicio y su intervalo. Al guardar un cambio programado como realizado, el intervalo comienza en el kilometraje real que se registre.
 
+Ejecuta después `moto-bitacora.sql` para guardar la última lectura del odómetro de cada día, en hora de Colombia, y habilitar los datos de repuestos y las fotos privadas de facturas.
+
 ## Uso
 
 La interfaz se sirve como archivos estáticos. Si cambias las clases de Tailwind usadas en `index.html` o `app.js`, regenera la hoja de estilos con `npx tailwindcss@3.4.17 --content "index.html,app.js" --output glass-utilities.css`.
@@ -45,9 +47,11 @@ La interfaz se sirve como archivos estáticos. Si cambias las clases de Tailwind
 ## Copia de seguridad
 
 Abre Configuración desde tu perfil y elige **Exportar** en **Respaldo de datos**.
-La copia JSON incluye Soporte, Universidad y Personal, con el kilometraje, el
-historial de mantenimiento y la lista de compras. Los documentos de OneDrive y
-Drive se respaldan mediante sus enlaces.
+La copia JSON incluye Soporte, Universidad y Personal, con el kilometraje, la
+bitácora, el historial de mantenimiento y la lista de compras. Los documentos
+de OneDrive y Drive se respaldan mediante sus enlaces. Las fotos de facturas
+se conservan en el almacenamiento privado y la copia JSON guarda sus referencias
+para restaurarlas en la misma cuenta.
 
 **Importar** acepta copias de las versiones 2, 3 y 4. Actualiza los registros que
 coinciden con la copia y conserva los demás. Si el respaldo contiene el estado de

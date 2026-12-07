@@ -10,7 +10,7 @@ const root = document.documentElement;
 const table = {
   soporte:"entradas", materia:"kx_materias",
   clase:"kx_clases", tarea:"kx_actividades", personal:"kx_personal",
-  moto:"kx_moto_estado", mantenimiento:"kx_moto_mantenimientos", compras:"kx_compras_rapidas"
+  moto:"kx_moto_estado", mantenimiento:"kx_moto_mantenimientos", rodaje:"kx_moto_rodaje", compras:"kx_compras_rapidas"
 };
 const types = {plantilla:"Plantillas", proceso:"Procesos", nota:"Aprendizajes"};
 const singular = {plantilla:"Plantilla", proceso:"Proceso", nota:"Aprendizaje"};
@@ -22,6 +22,8 @@ const recurringServices = {
   aceite:{label:"Aceite",title:"Cambio de aceite",work:"Se cambió el aceite de la moto."},
   filtro_aire:{label:"Filtro de aire",title:"Cambio de filtro de aire",work:"Se cambió el filtro de aire."}
 };
+const receiptBucket="kx-moto-facturas";
+const receiptTypes=["image/jpeg","image/png","image/webp"];
 const local = {
   get(k,f){try{return localStorage.getItem(k)||f}catch{return f}},
   set(k,v){try{localStorage.setItem(k,v)}catch{}}
@@ -43,6 +45,7 @@ const current = () => S.selected && find(S.selected.k,S.selected.id);
 const isUni = () => S.space==="uni";
 const isPersonal = () => S.space==="personal";
 const isMotoView = () => isPersonal()&&S.view==="mantenimiento";
+const isTodayView = () => S.view==="hoy";
 const subject = id => find("materia",id)?.nombre || "Materia";
 const unique = a => [...new Set(a.filter(Boolean))].sort((x,y)=>x.localeCompare(y,"es"));
 const displayName = () => S.user?.user_metadata?.nombre || S.user?.email?.split("@")[0] || "Mi cuenta";
@@ -95,9 +98,9 @@ function clearSelection(){
 function resetFilters(){
   clearSelection(); S.group=""; S.chip=""; S.q=""; S.day=""; $("#q").value="";
 }
-function switchSpace(space){
+function switchSpace(space,view){
   resetFilters(); S.space=space==="uni"?"uni":space==="personal"?"personal":"soporte";
-  S.view=isUni()?"resumen":"all"; root.dataset.space=S.space;
+  S.view=view||(isUni()?"resumen":"all"); root.dataset.space=S.space;
   if(S.user)local.set("kx-space-"+S.user.id,S.space);
   render();
 }
@@ -201,7 +204,7 @@ function session(user){
   S.semOpen=null;
   S.user=user; S.data=emptyData(); S.steps.clear(); S.errors={};
   $("#auth").hidden=true; $("#boot").hidden=true; $("#shell").hidden=false;
-  switchSpace(local.get("kx-space-"+user.id,"soporte")); load();
+  switchSpace(local.get("kx-space-"+user.id,"soporte"),"hoy"); load();
 }
 $("#login").onsubmit=async e=>{
   e.preventDefault(); if(!db)return;
@@ -282,7 +285,9 @@ function semesterGroupsHtml(){
 function renderSide(){
   const nm=displayName();$("#whoName").textContent=nm;$("#whoAv").textContent=(nm.trim()[0]||"?").toUpperCase();
   document.querySelectorAll("button[data-space]").forEach(b=>
-    b.setAttribute("aria-pressed",b.dataset.space===S.space));
+    b.setAttribute("aria-pressed",!isTodayView()&&b.dataset.space===S.space));
+  $("#todayNav").setAttribute("aria-pressed",isTodayView());
+  $("#todayNav").classList.toggle("active",isTodayView());
   const views=isUni()?uniViews:isPersonal()?personalViews:{all:"Todo",fijadas:"Fijadas",...types};
   $("#spaceSubtitle").textContent = {soporte:"Soporte Técnico", uni:"Universidad", personal:"Uso Personal"}[S.space];
   const records = isPersonal() ? S.data.personal : S.data.soporte;
@@ -312,10 +317,11 @@ function rowHtml(k,r,showTaskType=false){
     <span class="text-xs text-zinc-400 truncate">${esc(desc||"")}</span></button>`;
 }
 function relevantErrors(){
-  const pers=["personal","moto","mantenimiento","compras"];
+  if(isTodayView())return Object.keys(S.errors).filter(k=>["soporte","materia","tarea","moto","mantenimiento"].includes(k));
+  const pers=["personal","moto","mantenimiento","rodaje","compras"];
   return Object.keys(S.errors).filter(k=>
-    isMotoView()?k==="mantenimiento"||k==="moto":
-      isPersonal()?pers.includes(k)&&k!=="mantenimiento":isUni()?(k!=="soporte"&&!pers.includes(k)):k==="soporte");
+    isMotoView()?["mantenimiento","moto","rodaje"].includes(k):
+      isPersonal()?["personal","moto","compras"].includes(k):isUni()?(k!=="soporte"&&!pers.includes(k)):k==="soporte");
 }
 function renderList(){
   const views=isUni()?uniViews:isPersonal()?personalViews:{all:"Todo",fijadas:"Fijadas",...types};
@@ -849,7 +855,78 @@ function chartLegend(groups, total){
   }).join("");
 }
 function formatKm(km){
-  return Number(km).toLocaleString("es-CO");
+  return Number(km).toLocaleString("es-CO",{maximumFractionDigits:1});
+}
+const bikeDayFormat=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota",year:"numeric",month:"2-digit",day:"2-digit"});
+const bikeDay=()=>bikeDayFormat.format(new Date());
+const dayMs=86400000;
+const shiftDay=(day,by)=>new Date(Date.parse(day)+by*dayMs).toISOString().slice(0,10);
+function rideStats(readings,day){
+  const rows=[...readings].filter(r=>r.fecha<=day).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  const last=rows.at(-1);
+  const distanceSince=(start,exact=false)=>{
+    if(!last||last.fecha<start||(exact&&last.fecha!==start))return null;
+    const baseline=rows.find(r=>r.fecha===shiftDay(start,-1))||(!exact&&rows.find(r=>r.fecha>=start));
+    if(!baseline||baseline===last||last.km<baseline.km)return null;
+    return last.km-baseline.km;
+  };
+  const weekday=(new Date(day+"T00:00:00Z").getUTCDay()+6)%7;
+  const recent=rows.filter(r=>r.fecha>=shiftDay(day,-30));
+  const first=recent[0];
+  const days=first&&last?(Date.parse(last.fecha)-Date.parse(first.fecha))/dayMs:0;
+  const distance=days?last.km-first.km:0;
+  const pace=recent.length>=3&&days>=3&&distance>0&&last.fecha>=shiftDay(day,-7)?distance/days:null;
+  return {today:distanceSince(day,true),week:distanceSince(shiftDay(day,-weekday)),
+    month:distanceSince(day.slice(0,8)+"01"),pace,rows};
+}
+function rideLogHtml(stats){
+  if(S.errors.rodaje)return "";
+  if(S.loading)return '<section class="glass-box moto-ride-log"><h2>Bitácora del odómetro</h2><p>Cargando lecturas…</p></section>';
+  const recent=stats.rows.slice(-7).reverse();
+  return `<section class="glass-box moto-ride-log" aria-labelledby="ride-log-title">
+    <h2 id="ride-log-title">Bitácora del odómetro</h2>
+    ${recent.length?`<dl class="moto-ride-totals">
+      ${[["Hoy",stats.today],["Esta semana",stats.week],["Este mes",stats.month]].map(([label,value])=>
+        `<div><dt>${label}</dt><dd>${value==null?"—":formatKm(value)+" km"}</dd></div>`).join("")}
+    </dl><details><summary>Últimas lecturas</summary>
+      <ul>${recent.map(r=>`<li><time datetime="${esc(r.fecha)}">${dateText(r.fecha)}</time><b>${formatKm(r.km)} km</b></li>`).join("")}</ul>
+    </details>`:'<p class="muted">Tu primera lectura se guardará al actualizar el odómetro.</p>'}
+  </section>`;
+}
+function serviceEta(remaining,pace){
+  return remaining>0&&pace?`<p class="muted">A tu ritmo, en unos ${Math.max(1,Math.round(remaining/pace))} días.</p>`:"";
+}
+function todayHome(){
+  const day=bikeDay();
+  const tasks=S.data.tarea.filter(r=>r.fecha&&r.estado!=="completada")
+    .sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  const task=tasks.find(r=>r.fecha>=day)||tasks.at(-1);
+  const pinned=S.data.soporte.filter(r=>r.fijado).sort((a,b)=>(b.updated_at||"").localeCompare(a.updated_at||""))[0];
+  const services=Object.keys(recurringServices).map(kind=>({kind,record:latestRecurringService(kind)}));
+  const stop=sharedServiceStop(services);
+  const next=services.filter(({record})=>record).sort((a,b)=>serviceTarget(a.record)-serviceTarget(b.record))[0];
+  const km=stop?.km??serviceTarget(next?.record);
+  const mileage=S.data.moto[0]?.km_actual;
+  const rideTitle=stop?"Parada de mantenimiento":next?recurringServices[next.kind].title:"";
+  const rideStatus=km==null||mileage==null?"":mileage===km?" · Toca ahora":mileage<km?
+    ` · Faltan ${formatKm(km-mileage)} km`:` · ${formatKm(mileage-km)} km de atraso`;
+  const items=[
+    {space:"Universidad",title:task?.titulo,summary:task?`${subject(task.materia_id)} · ${dateText(task.fecha)}${task.fecha<day?" · Pendiente vencida":""}`:"",
+      jump:task?`tarea:${task.id}`:"uni",empty:"Sin entregas con fecha pendientes",button:task?"Abrir entrega":"Abrir Universidad"},
+    {space:"Soporte",title:pinned?.titulo,summary:pinned?.aplicacion,jump:pinned?`soporte:${pinned.id}`:"soporte",
+      empty:"Sin entradas fijadas",button:pinned?"Abrir entrada":"Abrir Soporte"},
+    {space:"Mi moto",title:rideTitle,summary:km==null?"":formatKm(km)+" km"+rideStatus,
+      jump:stop?"moto":next?`mantenimiento:${next.record.id}`:"moto",empty:"Sin servicios programados",button:"Abrir Mi moto"}
+  ];
+  return `<section class="today-page">
+    <header><h1 class="font-serif-editorial text-4xl text-white">Hoy</h1><p class="muted">${dateText(day)}</p></header>
+    ${S.loading?"<p>Cargando tus pendientes…</p>":`<div class="today-grid">${items.map(item=>`<section class="glass-box today-card">
+      <h2 class="eyebrow">${item.space}</h2>
+      <p class="today-card-title">${esc(item.title||item.empty)}</p>
+      ${item.summary?`<p class="muted">${esc(item.summary)}</p>`:""}
+      <button type="button" class="pill-btn" data-today-jump="${esc(item.jump)}">${item.button}</button>
+    </section>`).join("")}</div>`}
+  </section>`;
 }
 function maintenanceHistory(){
   return [...S.data.mantenimiento].sort((a,b)=>(b.fecha||b.created_at.slice(0,10)).localeCompare(a.fecha||a.created_at.slice(0,10))||
@@ -902,6 +979,9 @@ function motoProgress(){
 }
 function motoHome(){
   const currentKm=S.data.moto[0]?.km_actual;
+  const stats=rideStats(S.data.rodaje,bikeDay());
+  const services=Object.keys(recurringServices).map(kind=>({kind,record:latestRecurringService(kind)}));
+  const stop=sharedServiceStop(services);
   return `<section class="moto-panel" aria-labelledby="moto-panel-title">
     <header class="moto-panel-heading">
       <h1 id="moto-panel-title" class="font-serif-editorial text-4xl text-white">Mi moto</h1>
@@ -918,24 +998,58 @@ function motoHome(){
         <button type="submit" class="pill-btn pill-primary" ${S.loading||S.errors.moto?"disabled":""}>Actualizar km</button>
       </div>
     </form>
-    ${S.loading?"<p>Cargando mantenimiento…</p>":S.errors.mantenimiento?"":`<div class="moto-service-grid">
-      ${Object.keys(recurringServices).map(kind=>recurringServiceCard(kind,currentKm)).join("")}
-    </div>`}
+    ${S.loading?"<p>Cargando mantenimiento…</p>":S.errors.mantenimiento?"":stop?
+      serviceStopHtml(stop,currentKm,stats.pace):`<div class="moto-service-grid">
+        ${services.map(({kind,record})=>recurringServiceCard(kind,record,currentKm,stats.pace)).join("")}
+      </div>`}
+    ${rideLogHtml(stats)}
   </section>`;
 }
 function latestRecurringService(kind){
   return maintenanceHistory().filter(r=>r.seguimiento===kind)
     .sort((a,b)=>Number(!!b.programado)-Number(!!a.programado)||b.km-a.km)[0];
 }
-function recurringServiceCard(kind,currentKm){
-  const record=latestRecurringService(kind);
+function serviceTarget(record){
+  if(!record)return null;
+  return record.programado?record.km:record.km+record.intervalo_km;
+}
+function sharedServiceStop(services){
+  if(services.some(({record})=>!record))return null;
+  const [first,second]=services;
+  const firstTarget=serviceTarget(first.record),secondTarget=serviceTarget(second.record);
+  if(firstTarget===secondTarget)return {km:firstTarget,services};
+  for(const [done,pending] of [[first,second],[second,first]]){
+    if(!done.record.programado&&done.record.km===serviceTarget(pending.record)){
+      return {km:done.record.km,services:services.map(service=>({...service,done:service===done}))};
+    }
+  }
+  return null;
+}
+function serviceStopHtml(stop,currentKm,pace){
+  const remaining=currentKm==null?null:stop.km-currentKm;
+  const status=remaining==null?"Actualiza el odómetro":remaining===0?"Toca ahora":remaining>0?
+    `Faltan ${formatKm(remaining)} km`:`Pasaste la meta por ${formatKm(-remaining)} km`;
+  return `<section class="glass-box moto-stop">
+    <header><h2>Parada de mantenimiento</h2><p class="font-serif-editorial moto-service-number">${formatKm(stop.km)} km</p>
+      <p class="muted">${status}</p>${serviceEta(remaining,pace)}</header>
+    <div class="moto-stop-services">${stop.services.map(({kind,record,done})=>`<section class="moto-service">
+      <h3>${recurringServices[kind].label}</h3>
+      <p class="muted">${done?"Realizado · ":""}Cada ${formatKm(record.intervalo_km)} km</p>
+      <div class="moto-service-actions">
+        ${done?"":action("service-"+kind,"Registrar cambio","pill-btn")}
+        ${keyBtn("mantenimiento",record,done?"Ver último cambio":record.programado?"Ver programación":"Ver último cambio","pill-btn")}
+      </div>
+    </section>`).join("")}</div>
+  </section>`;
+}
+function recurringServiceCard(kind,record,currentKm,pace){
   const label=recurringServices[kind].label;
   const button=action("service-"+kind,record?"Registrar cambio":"Configurar "+label.toLowerCase(),"pill-btn");
   if(!record)return `<section class="glass-box moto-service">
     <h2>${label}</h2><p class="muted">Pendiente de configurar</p><div class="moto-service-actions">${button}</div>
   </section>`;
 
-  const target=record.programado?record.km:record.km+record.intervalo_km;
+  const target=serviceTarget(record);
   const validReading=currentKm!=null&&(record.programado||currentKm>=record.km);
   const remaining=validReading?target-currentKm:null;
   const status=remaining==null?"Actualiza el odómetro":remaining<0?"de atraso":remaining===0?"Alcanzaste el intervalo":"restantes";
@@ -943,7 +1057,7 @@ function recurringServiceCard(kind,currentKm){
   if(record.programado)return `<section class="glass-box moto-service" ${remaining!=null&&remaining<=0?"data-due":""}>
     <h2>${label}</h2>
     <p class="moto-service-number font-serif-editorial">${number}</p>
-    <p class="muted">${status}</p>
+    <p class="muted">${status}</p>${serviceEta(remaining,pace)}
     <dl class="moto-planned-service"><div><dt>Cambio programado</dt><dd>${formatKm(target)} km</dd></div>
       <div><dt>Después, cada</dt><dd>${formatKm(record.intervalo_km)} km</dd></div></dl>
     <div class="moto-service-actions">${button}
@@ -954,7 +1068,7 @@ function recurringServiceCard(kind,currentKm){
   return `<section class="glass-box moto-service" ${remaining!=null&&remaining<=0?"data-due":""}>
     <h2>${label}</h2>
     <p class="moto-service-number font-serif-editorial">${number}</p>
-    <p class="muted">${status}</p>
+    <p class="muted">${status}</p>${serviceEta(remaining,pace)}
     <div class="moto-service-progress" role="progressbar" aria-label="Intervalo recorrido de ${label.toLowerCase()}" aria-valuenow="${progress}">
       <span style="width:${progress}%"></span>
     </div>
@@ -995,6 +1109,8 @@ function maintenanceDetail(r){
     <p>${esc(r.contenido)}</p>
     <p>Programado a los <b>${formatKm(r.km)} km</b>. Después del cambio, el intervalo será de <b>${formatKm(r.intervalo_km)} km</b>.</p>
   </section>`;
+  const details=[["Aceite",r.aceite_marca],["Referencia del filtro",r.filtro_referencia],
+    ["Costo",r.costo==null?"":formatKm(r.costo)+" COP"]].filter(([,value])=>value);
   return `<section class="glass-box p-5 space-y-3">
     <h2 class="eyebrow">Trabajos realizados</h2>
     <ul class="maintenance-work">${r.contenido.split(/\r?\n/).filter(line=>line.trim()).map(line=>`<li>${esc(line.trim())}</li>`).join("")}</ul>
@@ -1002,7 +1118,27 @@ function maintenanceDetail(r){
   <section class="glass-box p-5 space-y-3">
     <h2 class="eyebrow">Próximo mantenimiento</h2>
     ${nextMaintenanceHtml(r)+nextMaintenanceKmHtml(r)||noServicePlan}
-  </section>`;
+  </section>
+  ${details.length||r.factura_path?`<section class="glass-box p-5 space-y-3">
+    <h2 class="eyebrow">Repuestos y factura</h2>
+    ${details.length?`<dl class="moto-service-details">${details.map(([label,value])=>
+      `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`:""}
+    ${r.factura_path?action("receipt","Ver foto de la factura","pill-btn"):""}
+  </section>`:""}`;
+}
+const receiptDialog=$("#receiptDialog");
+receiptDialog.addEventListener("close",()=>{
+  const image=receiptDialog.querySelector("img");
+  if(image.hasAttribute("src"))URL.revokeObjectURL(image.src);
+  image.removeAttribute("src");
+});
+async function openMaintenanceReceipt(record){
+  const epoch=S.epoch;
+  const {data,error}=await db.storage.from(receiptBucket).download(record.factura_path);
+  if(epoch!==S.epoch||current()?.id!==record.id||receiptDialog.open)return;
+  if(error)throw Error("No se pudo abrir la foto de la factura.");
+  receiptDialog.querySelector("img").src=URL.createObjectURL(data);
+  receiptDialog.showModal();
 }
 function motoWidgetHtml(moto, pct){
   if (!moto) return `<div class="glass-box p-5 space-y-3">
@@ -1224,9 +1360,11 @@ async function toggleCompra(id){
 function renderDetail(){
   const r = current(), k = S.selected?.k;
   const readingClass = !!r && k === "clase";
-  $("#recordList").hidden = readingClass;
+  $("#recordList").hidden = readingClass||isTodayView();
   let html;
-  if (r) {
+  if(isTodayView()){
+    html=todayHome();
+  }else if (r) {
     const meta = k === "soporte" ? [singular[r.tipo], r.aplicacion, r.categoria] :
       k === "mantenimiento" ? [maintenanceMeta(r)] : k === "personal" ? [r.categoria, r.dato_clave] :
       [k === "clase" ? "Clase" : r.tipo === "evaluacion" ? "Evaluación" : "Actividad",
@@ -1566,6 +1704,16 @@ function edit(k,r=null,preset={}){
         ${selectField("plazo_unidad","Unidad",option("","Selecciona una unidad",r?.plazo_unidad)+
           Object.entries(serviceIntervals).map(([key,[,label]])=>option(key,label,r?.plazo_unidad)).join(""))}
       </div>${field("intervalo_km",planned?"Intervalo después del cambio (km)":"Intervalo desde este servicio (km)",r?r.intervalo_km:preset.intervalo_km,"number",'min="1" max="2147483647" step="1" placeholder="2500"')}</fieldset>`;
+    if(!planned)html+=`<fieldset class="maintenance-plan"><legend>Repuestos y factura · opcional</legend>
+      <div class="grid2">
+        ${field("aceite_marca","Marca del aceite",r?.aceite_marca,"text",'maxlength="120"')}
+        ${field("filtro_referencia","Referencia del filtro",r?.filtro_referencia,"text",'maxlength="120"')}
+      </div>
+      ${field("costo","Costo (COP)",r?.costo,"number",'min="0" max="2147483647" step="1"')}
+      <label class="field"><span>Foto de la factura</span><input name="foto_factura" type="file" accept="image/jpeg,image/png,image/webp">
+        <small>JPG, PNG o WebP · hasta 5 MB</small></label>
+      ${r?.factura_path?'<label class="moto-remove-receipt"><input type="checkbox" name="retirar_factura"> Quitar la foto adjunta</label>':""}
+    </fieldset>`;
   }else if(k==="moto"){
     title="Garaje moto";
     html=`<div class="grid2">${field("km_actual","Kilometraje actual",r?.km_actual,"number",'min="0" step="1"')}
@@ -1696,7 +1844,8 @@ function values(){
     if(d.intervalo_km&&d.km==="")throw Error("Indica el kilometraje del mantenimiento para calcular el próximo servicio.");
     return {titulo:d.titulo,fecha:d.fecha||null,contenido:d.contenido,km:d.km===""?null:Number(d.km),
       plazo_cantidad:d.plazo_cantidad?Number(d.plazo_cantidad):null,plazo_unidad:d.plazo_unidad||null,
-      intervalo_km:d.intervalo_km?Number(d.intervalo_km):null,seguimiento:d.seguimiento||null,programado};
+      intervalo_km:d.intervalo_km?Number(d.intervalo_km):null,seguimiento:d.seguimiento||null,programado,
+      aceite_marca:d.aceite_marca||null,filtro_referencia:d.filtro_referencia||null,costo:d.costo?Number(d.costo):null};
   }
   if(k==="clase")return {...d,modulo:d.modulo||null,archivo_url:d.archivo_url||null};
   return {...d,clase_id:d.clase_id||null,fecha:d.fecha||null,
@@ -1707,9 +1856,34 @@ function upsertLocal(k,r){
   if(i<0)S.data[k].unshift(r);else S.data[k][i]=r;
 }
 async function saveRow(k,id,v){
+  const epoch=S.epoch;
   let q=id!=null?db.from(table[k]).update(v).eq("id",id):db.from(table[k]).insert(v);
   const {data,error}=await q.select().single();if(error)throw error;
+  if(k==="moto"&&Object.hasOwn(v,"km_actual")&&epoch===S.epoch){
+    try{
+      const rows=await readAll("rodaje");
+      if(epoch===S.epoch){S.data.rodaje=rows;delete S.errors.rodaje}
+    }catch(err){if(epoch===S.epoch)S.errors.rodaje=errorMessage(err)}
+  }
   return data;
+}
+async function saveMaintenance(id,values,epoch){
+  const file=form.elements.foto_factura?.files?.[0];
+  if(!file){
+    if(form.elements.retirar_factura?.checked)values.factura_path=null;
+    return saveRow("mantenimiento",id,values);
+  }
+  if(!receiptTypes.includes(file.type)||!file.size||file.size>5242880)throw Error("Elige una foto JPG, PNG o WebP de hasta 5 MB.");
+  const path=S.user.id+"/"+crypto.randomUUID();
+  const bucket=db.storage.from(receiptBucket);
+  const {error}=await bucket.upload(path,file,{contentType:file.type});
+  if(error)throw error;
+  if(epoch!==S.epoch)return null;
+  try{return await saveRow("mantenimiento",id,{...values,factura_path:path})}
+  catch(err){
+    if(err.code&&epoch===S.epoch)await bucket.remove([path]).catch(()=>{});
+    throw err;
+  }
 }
 form.onsubmit=async e=>{
   e.preventDefault();if(S.writing||!S.edit)return;
@@ -1723,7 +1897,7 @@ form.onsubmit=async e=>{
       if(epoch!==S.epoch)return;S.user=data.user;
     }else{
       const target=k==="horario"?"materia":k;
-      const data=await saveRow(target,id,v);if(epoch!==S.epoch)return;
+      const data=await (k==="mantenimiento"?saveMaintenance(id,v,epoch):saveRow(target,id,v));if(epoch!==S.epoch)return;
       upsertLocal(target,data);
       if(k==="moto"||k==="horario"){
         /* solo refresca el widget; sin selección ni reinicio de filtros */
@@ -1795,7 +1969,7 @@ function newEntry(){
   return edit("clase");
 }
 const BACKUP_VERSION=4;
-const BACKUP_ORDER=["materia","clase","tarea","soporte","personal","moto","compras","mantenimiento"];
+const BACKUP_ORDER=["materia","clase","tarea","soporte","personal","moto","compras","rodaje","mantenimiento"];
 function exportData(){
   if(S.writing)return toast("Espera a que termine el guardado.");
   if(S.loading||Object.keys(S.errors).length)return toast("Carga todos los datos antes de exportar.");
@@ -1837,6 +2011,9 @@ function backupRows(data){
         throw Error(`El respaldo contiene un registro sin identificador en ${name}.`);
       }
       const {user_id,...record}=row;
+      if(kind==="mantenimiento"&&record.factura_path&&!String(record.factura_path).startsWith(S.user?.id+"/")){
+        record.factura_path=null;
+      }
       return record;
     });
     if(kind==="soporte"){
@@ -1865,7 +2042,10 @@ async function importData(file){
       for(let i=0;i<rows.length;i+=200){
         if(epoch!==S.epoch)return;
         const batch=rows.slice(i,i+200);
-        const {error}=await db.from(table[kind]).upsert(batch,{onConflict:"id"});
+        const request=kind==="rodaje"?
+          db.from(table[kind]).upsert(batch.map(r=>({user_id:userId,fecha:r.fecha,km:r.km})),{onConflict:"user_id,fecha",defaultToNull:false}):
+          db.from(table[kind]).upsert(batch,{onConflict:"id"});
+        const {error}=await request;
         if(error)throw Error(`No se pudo completar la importación (${table[kind]}): ${error.message}`);
         if(kind==="soporte"&&epoch===S.epoch)for(const row of batch)S.steps.delete(uid(row.id));
       }
@@ -1880,6 +2060,7 @@ async function importData(file){
 }
 async function act(a){
   const r=current();
+  if(a==="today"){resetFilters();S.view="hoy";render();return focusDetail()}
   if(a==="settings"){fillSettings();return $("#settings").showModal()}
   if(a==="setclose")return $("#settings").close();
   if(a==="recclose")return $("#recover").close();
@@ -1961,6 +2142,7 @@ async function act(a){
     return;
   }
   if(!r)return;
+  if(a==="receipt"&&S.selected.k==="mantenimiento"&&r.factura_path)return openMaintenanceReceipt(r);
   if(a==="done")return updateCurrent({estado:"completada"});
   if(a==="edit")return edit(S.selected.k,r);
   if(a==="delete")return removeCurrent();
@@ -1989,7 +2171,7 @@ function recordMenuActions(target){
   if(target.matches(".moto-service")){
     const service=target.querySelector('[data-act^="service-"]');
     const history=target.querySelector('[data-open="mantenimiento"]');
-    const actions=[[service.textContent,()=>service.click()]];
+    const actions=service?[[service.textContent,()=>service.click()]]:[];
     if(history)actions.push([history.textContent,()=>history.click()]);
     const odometer=$("#moto-km");
     if(odometer&&!odometer.disabled)actions.push(["Actualizar km",()=>odometer.focus()]);
@@ -2050,6 +2232,16 @@ function contextMenuTarget(target){
   if(!S.user||S.loading||S.writing||target.closest('a, input, textarea, select, [contenteditable]'))return null;
   return target.closest(recordMenuTarget);
 }
+function openTodayItem(value){
+  const [kind,id]=value.split(":");
+  const space=kind==="tarea"||kind==="uni"?"uni":kind==="mantenimiento"||kind==="moto"?"personal":"soporte";
+  const record=id?find(kind,id):null;
+  const view=kind==="tarea"?record?.tipo:kind==="mantenimiento"||kind==="moto"?"mantenimiento":
+    kind==="soporte"&&id?"fijadas":undefined;
+  switchSpace(space,view);
+  if(record)openRecord(kind,id);
+  else focusDetail();
+}
 document.addEventListener("contextmenu",e=>{
   const target=contextMenuTarget(e.target);
   if(!target){closeRecordMenu();return}
@@ -2088,6 +2280,7 @@ document.addEventListener("click",e=>{
   if(d.cmd)return rtCmd(d.cmd);
   if(d.themeOpt)return setTheme(d.themeOpt);
   if(d.act)return run(d.act);
+  if(d.todayJump)return openTodayItem(d.todayJump);
   if(d.space)return switchSpace(d.space);
   if(d.view)return changeView(d.view);
   if(d.compra){toggleCompra(d.compra);return}
@@ -2118,7 +2311,7 @@ document.addEventListener("click",e=>{
     return;
   }
   if("group" in d){
-    S.group=uid(S.group)===uid(d.group)?"":d.group;openSemFor(S.group);changeView(isUni()?"resumen":S.view);return;
+    S.group=uid(S.group)===uid(d.group)?"":d.group;openSemFor(S.group);changeView(isUni()?"resumen":isTodayView()?"all":S.view);return;
   }
   if("chip" in d){S.chip=d.chip;renderList();return}
   if(d.day){

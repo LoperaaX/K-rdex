@@ -731,10 +731,31 @@ dialog::backdrop {
 .moto-service dt { color: var(--muted); }
 .moto-service dd { font-variant-numeric: tabular-nums; }
 .moto-service-actions { margin-top: .85rem; }
+.today-nav { width: 100%; }
+.today-page { max-width: 64rem; margin-inline: auto; display: grid; gap: 1.2rem; }
+.today-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: .85rem; }
+.today-card { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; padding: 1.1rem; }
+.today-card-title { font-size: 1.08rem; font-weight: 650; overflow-wrap: anywhere; }
+.today-card .pill-btn { margin-top: auto; }
+.moto-stop { padding: 1rem; }
+.moto-stop h2, .moto-ride-log h2 { font-size: 1rem; font-weight: 650; }
+.moto-stop h2 { color: var(--accent); margin-bottom: .4rem; }
+.moto-stop-services { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem 1rem; margin-top: .95rem; }
+.moto-stop-services .moto-service { padding: .75rem 0 0; border-top: 1px solid var(--line); }
+.moto-stop-services h3 { font-size: .95rem; font-weight: 650; }
+.moto-ride-log { padding: 1rem; display: grid; gap: .6rem; }
+.moto-ride-totals, .moto-service-details { display: flex; flex-wrap: wrap; gap: .8rem 1.5rem; }
+.moto-ride-totals dt, .moto-service-details dt { color: var(--muted); font-size: .82rem; }
+.moto-ride-totals dd, .moto-service-details dd { font-weight: 650; overflow-wrap: anywhere; }
+.moto-ride-log summary { padding-block: .35rem; color: var(--accent); }
+.moto-ride-log li { display: flex; justify-content: space-between; gap: .6rem; padding-block: .35rem; border-bottom: 1px solid var(--line); }
+.moto-remove-receipt { display: flex; align-items: center; gap: .5rem; font-size: .85rem; }
+.receipt-image { max-height: 70vh; max-width: 100%; object-fit: contain; margin-inline: auto; }
 .moto-record { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 @media (max-width: 1023px) {
   #shell:has(.moto-panel) #recordList { order: 1; }
 }
 @media (max-width: 540px) {
   .moto-service-grid { grid-template-columns: minmax(0, 1fr); }
+  .moto-stop-services { grid-template-columns: minmax(0, 1fr); }
 }
