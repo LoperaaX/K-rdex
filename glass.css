@@ -670,3 +670,10 @@ dialog::backdrop {
     padding-inline: .6rem;
   }
 }
+.maintenance-work {
+  list-style: disc;
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.maintenance-work li + li { margin-block-start: .25rem; }
+.maintenance-plan legend { margin-block-end: .5rem; }

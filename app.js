@@ -10,18 +10,20 @@ const root = document.documentElement;
 const table = {
   soporte:"entradas", materia:"kx_materias",
   clase:"kx_clases", tarea:"kx_actividades", personal:"kx_personal",
-  moto:"kx_moto_estado", compras:"kx_compras_rapidas"
+  moto:"kx_moto_estado", mantenimiento:"kx_moto_mantenimientos", compras:"kx_compras_rapidas"
 };
 const types = {plantilla:"Plantillas", proceso:"Procesos", nota:"Aprendizajes"};
 const singular = {plantilla:"Plantilla", proceso:"Proceso", nota:"Aprendizaje"};
 const states = {pendiente:"Pendiente", en_proceso:"En progreso", completada:"Completada"};
 const uniViews = {resumen:"Resumen", clase:"Clases", actividad:"Actividades", evaluacion:"Evaluaciones", calendario:"Calendario"};
+const personalViews = {all:"Todo", fijadas:"Fijadas", mantenimiento:"Mi moto"};
+const serviceIntervals = {dias:["día","días"], semanas:["semana","semanas"], meses:["mes","meses"]};
 const local = {
   get(k,f){try{return localStorage.getItem(k)||f}catch{return f}},
   set(k,v){try{localStorage.setItem(k,v)}catch{}}
 };
 
-const emptyData = () => ({soporte:[], materia:[], clase:[], tarea:[], personal:[], moto:[], compras:[]});
+const emptyData = () => Object.fromEntries(Object.keys(table).map(k=>[k,[]]));
 const S = {
   user:null, data:emptyData(), space:"soporte", view:"all", semOpen:null,
   group:"", chip:"", q:"", selected:null, variables:new Map(), steps:new Map(),
@@ -36,6 +38,7 @@ const find = (k,id) => S.data[k].find(x => uid(x.id)===uid(id));
 const current = () => S.selected && find(S.selected.k,S.selected.id);
 const isUni = () => S.space==="uni";
 const isPersonal = () => S.space==="personal";
+const isMotoView = () => isPersonal()&&S.view==="mantenimiento";
 const subject = id => find("materia",id)?.nombre || "Materia";
 const unique = a => [...new Set(a.filter(Boolean))].sort((x,y)=>x.localeCompare(y,"es"));
 const displayName = () => S.user?.user_metadata?.nombre || S.user?.email?.split("@")[0] || "Mi cuenta";
@@ -115,7 +118,8 @@ function matches(k,r,q){
   const note=k==="soporte"&&r.tipo==="nota"?learningContent(r.contenido):null;
   const h=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,note?.steps,r.descripcion,plain(r.resumen),r.cierre,
     r.categoria,r.aplicacion,r.modulo,r.estado,r.tipo,r.fecha,
-    (k==="soporte"||k==="personal")?"":subject(r.materia_id)].filter(Boolean).join(" "));
+    k==="mantenimiento"&&r.km!=null?[r.km,formatKm(r.km)].join(" "):"",
+    k!=="soporte"&&k!=="personal"&&k!=="mantenimiento"?subject(r.materia_id):""].filter(Boolean).join(" "));
   return norm(q).trim().split(/\s+/).every(w=>h.includes(w));
 }
 function scoped(k){
@@ -130,7 +134,9 @@ function classesByDate(){
 }
 function entries(){
   let rows;
-  if(isPersonal()){
+  if(isMotoView()){
+    rows=maintenanceHistory().map(r=>["mantenimiento",r]);
+  }else if(isPersonal()){
     rows=scoped("personal").filter(r=>S.view==="all"||(S.view==="fijadas"&&r.fijado))
       .sort((a,b)=>Number(!!b.fijado)-Number(!!a.fijado)||
         String(b.updated_at||"").localeCompare(String(a.updated_at||"")))
@@ -273,7 +279,7 @@ function renderSide(){
   const nm=displayName();$("#whoName").textContent=nm;$("#whoAv").textContent=(nm.trim()[0]||"?").toUpperCase();
   document.querySelectorAll("button[data-space]").forEach(b=>
     b.setAttribute("aria-pressed",b.dataset.space===S.space));
-  const views=isUni()?uniViews:isPersonal()?{all:"Todo",fijadas:"Fijadas"}:{all:"Todo",fijadas:"Fijadas",...types};
+  const views=isUni()?uniViews:isPersonal()?personalViews:{all:"Todo",fijadas:"Fijadas",...types};
   $("#spaceSubtitle").textContent = {soporte:"Soporte Técnico", uni:"Universidad", personal:"Uso Personal"}[S.space];
   const records = isPersonal() ? S.data.personal : S.data.soporte;
   const counts = isUni()
@@ -291,10 +297,10 @@ function renderSide(){
   if(isUni())measureMatterNames();
 }
 function rowHtml(k,r,showTaskType=false){
-  const meta=k==="soporte"?`${r.aplicacion} · ${singular[r.tipo]||"Entrada"}`:
+  const meta=k==="mantenimiento"?maintenanceMeta(r):k==="soporte"?`${r.aplicacion} · ${singular[r.tipo]||"Entrada"}`:
     k==="personal"?(r.categoria||"Personal"):
     k==="materia"?"Materia":`${showTaskType&&k==="tarea"?(r.tipo==="evaluacion"?"Evaluación":"Actividad"):subject(r.materia_id)} · ${dateText(r.fecha)}`;
-  const desc=k==="soporte"?r.descripcion||supportCopyText(r):k==="personal"?(r.dato_clave||r.contenido):k==="clase"?r.modulo||plain(r.resumen):
+  const desc=k==="mantenimiento"?r.contenido:k==="soporte"?r.descripcion||supportCopyText(r):k==="personal"?(r.dato_clave||r.contenido):k==="clase"?r.modulo||plain(r.resumen):
     k==="materia"?r.semestre:states[r.estado];
   const selected=S.selected?.k===k&&uid(S.selected.id)===uid(r.id);
   return `<button class="entry-row ${selected?"active":""}" aria-pressed="${selected}" data-open="${k}" data-id="${esc(r.id)}">
@@ -302,14 +308,15 @@ function rowHtml(k,r,showTaskType=false){
     <span class="text-xs text-zinc-400 truncate">${esc(desc||"")}</span></button>`;
 }
 function relevantErrors(){
-  const pers=["personal","moto","compras"];
+  const pers=["personal","moto","mantenimiento","compras"];
   return Object.keys(S.errors).filter(k=>
-    isPersonal()?pers.includes(k):isUni()?(k!=="soporte"&&!pers.includes(k)):k==="soporte");
+    isMotoView()?k==="mantenimiento"||k==="moto":
+      isPersonal()?pers.includes(k)&&k!=="mantenimiento":isUni()?(k!=="soporte"&&!pers.includes(k)):k==="soporte");
 }
 function renderList(){
-  const views=isUni()?uniViews:isPersonal()?{all:"Todo",fijadas:"Fijadas"}:{all:"Todo",fijadas:"Fijadas",...types};
-  $("#listTitle").textContent=views[S.view]||"Entradas";
-  $("#newBtn").textContent=!isUni()?(!isPersonal()&&S.view==="nota"?"+ Nuevo aprendizaje":"+ Nueva entrada"):
+  const views=isUni()?uniViews:isPersonal()?personalViews:{all:"Todo",fijadas:"Fijadas",...types};
+  $("#listTitle").textContent=isMotoView()?"Historial de mantenimiento":views[S.view]||"Entradas";
+  $("#newBtn").textContent=isMotoView()?"+ Registrar mantenimiento":!isUni()?(!isPersonal()&&S.view==="nota"?"+ Nuevo aprendizaje":"+ Nueva entrada"):
     S.view==="calendario"||S.view==="actividad"?"+ Nueva actividad":
     S.view==="evaluacion"?"+ Nueva evaluación":"+ Nueva clase";
   const k=isPersonal()?"personal":!isUni()?"soporte":S.view==="clase"?"clase":"tarea";
@@ -836,6 +843,71 @@ function chartLegend(groups, total){
     </${tag}>`;
   }).join("");
 }
+function formatKm(km){
+  return Number(km).toLocaleString("es-CO");
+}
+function maintenanceHistory(){
+  return [...S.data.mantenimiento].sort((a,b)=>b.fecha.localeCompare(a.fecha)||
+    b.created_at.localeCompare(a.created_at));
+}
+function maintenanceMeta(r){
+  return [dateText(r.fecha),r.km==null?"":formatKm(r.km)+" km"].filter(Boolean).join(" · ");
+}
+function nextMaintenanceDate(fecha, cantidad, unidad){
+  const date=new Date(fecha+"T00:00:00Z");
+  if(unidad==="meses"){
+    const day=date.getUTCDate();
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth()+cantidad+1,0);
+    date.setUTCDate(Math.min(day,date.getUTCDate()));
+  }else{
+    date.setUTCDate(date.getUTCDate()+cantidad*(unidad==="semanas"?7:1));
+  }
+  return date.toISOString().slice(0,10);
+}
+function nextMaintenanceHtml(r){
+  const units=serviceIntervals[r?.plazo_unidad];
+  if(!units||!r.plazo_cantidad)return '<p class="muted">Sin plazo programado.</p>';
+  const n=r.plazo_cantidad;
+  const next=nextMaintenanceDate(r.fecha,n,r.plazo_unidad);
+  const days=(Date.parse(next)-Date.parse(today()))/86400000;
+  const count=Math.abs(days);
+  const status=days===0?"Programado para hoy":days>0?
+    `Falta${count===1?"":"n"} ${count} ${count===1?"día":"días"}`:
+    `Vencido hace ${count} ${count===1?"día":"días"}`;
+  return `<p><b>${dateText(next)}</b> · ${status}</p>
+    <p class="muted">${n} ${units[n===1?0:1]} desde el mantenimiento registrado.</p>`;
+}
+function motoProgress(){
+  const moto=S.data.moto[0];
+  const pct=moto?.km_objetivo>0?Math.max(0,Math.min(100,Math.round(100*(moto.km_actual||0)/moto.km_objetivo))):0;
+  return motoWidgetHtml(moto,pct);
+}
+function motoHome(){
+  const last=maintenanceHistory()[0];
+  return `<div class="max-w-4xl mx-auto space-y-5">
+    <h1 class="font-serif-editorial text-4xl text-white">Mi moto</h1>
+    <section class="glass-box p-5 space-y-3">
+      <h2 class="text-white font-semibold">Mantenimiento</h2>
+      <div class="space-y-1">
+        <h3 class="eyebrow">Próximo mantenimiento</h3>
+        ${S.loading?"<p>Cargando…</p>":S.errors.mantenimiento?
+          '<p class="muted">El historial no está disponible.</p>':nextMaintenanceHtml(last)}
+      </div>
+    </section>
+    ${motoProgress()}
+  </div>`;
+}
+function maintenanceDetail(r){
+  return `<section class="glass-box p-5 space-y-3">
+    <h2 class="eyebrow">Trabajos realizados</h2>
+    <ul class="maintenance-work">${r.contenido.split(/\r?\n/).filter(line=>line.trim()).map(line=>`<li>${esc(line.trim())}</li>`).join("")}</ul>
+  </section>
+  <section class="glass-box p-5 space-y-3">
+    <h2 class="eyebrow">Próximo mantenimiento</h2>
+    ${nextMaintenanceHtml(r)}
+  </section>`;
+}
 function motoWidgetHtml(moto, pct){
   if (!moto) return `<div class="glass-box p-5 space-y-3">
     <p class="eyebrow">Garaje moto</p>
@@ -968,8 +1040,6 @@ function personalHome(){
   const groups = chartGroups(records, "categoria", ["#c77b4a", "#a2522a", "#caa06a", "#d08c5d"]);
   const total = records.length;
   const rad = 52;
-  const moto = S.data.moto[0];
-  const motoPct = moto?.km_objetivo > 0 ? Math.max(0, Math.min(100, Math.round(100 * (moto.km_actual || 0) / moto.km_objetivo))) : 0;
   const pendCompras = S.data.compras.filter(c => !c.hecho).length;
   return `
     <div class="max-w-4xl mx-auto space-y-5">
@@ -1001,7 +1071,7 @@ function personalHome(){
 
         <!-- Columna derecha: Garaje Moto + Por Comprar -->
         <div class="md:col-span-6 space-y-4">
-          ${motoWidgetHtml(moto, motoPct)}
+          ${motoProgress()}
           <div class="glass-box p-5 space-y-3">
             <div class="flex items-center justify-between">
               <p class="text-[11px] uppercase tracking-wider font-semibold text-zinc-400">Por comprar</p>
@@ -1062,7 +1132,7 @@ function renderDetail(){
   let html;
   if (r) {
     const meta = k === "soporte" ? [singular[r.tipo], r.aplicacion, r.categoria] :
-      k === "personal" ? [r.categoria, r.dato_clave] :
+      k === "mantenimiento" ? [maintenanceMeta(r)] : k === "personal" ? [r.categoria, r.dato_clave] :
       [k === "clase" ? "Clase" : r.tipo === "evaluacion" ? "Evaluación" : "Actividad",
         subject(r.materia_id), dateText(r.fecha), r.modulo];
     const pin = k === "soporte" || k === "personal";
@@ -1082,7 +1152,7 @@ function renderDetail(){
         ${k === "soporte" && r.tipo !== "nota" && r.cierre ? action("copyend", "Copiar cierre (Shift+C)", "pill-btn text-xs") : ""}
         ${action("edit", "Editar")}${action("delete", "Borrar", "btn danger")}
       </div>
-      ${k === "personal" ? personalDetail(r) : k === "soporte" ? supportDetail(r) : academicDetail(k,r)}
+      ${k === "mantenimiento" ? maintenanceDetail(r) : k === "personal" ? personalDetail(r) : k === "soporte" ? supportDetail(r) : academicDetail(k,r)}
     </article>`;
   } else if (isUni() && S.view === "calendario") {
     html = `<div class="max-w-4xl mx-auto space-y-5">
@@ -1096,7 +1166,7 @@ function renderDetail(){
       ${calendar(true)}
     </div>`;
   } else {
-    html = isUni() ? uniHome() : isPersonal() ? personalHome() : supportHome();
+    html = isMotoView() ? motoHome() : isUni() ? uniHome() : isPersonal() ? personalHome() : supportHome();
   }
   $("#detail").innerHTML = loadAlert() + html;
   const form = $("#qsForm");
@@ -1380,6 +1450,17 @@ function edit(k,r=null,preset={}){
       area("contenido","Notas",r?.contenido,'rows="6"')+
       area("pasos","Lista de pasos · opcional, uno por línea",personalSteps(r).map(p=>p.text).join("\n"))+
       field("enlace_url","Enlace · opcional",r?.enlace_url,"url");
+  }else if(k==="mantenimiento"){
+    title=r?"Editar mantenimiento":"Registrar mantenimiento";
+    html=field("titulo","Mantenimiento",r?.titulo,"text",'required maxlength="200" placeholder="Mantenimiento general"')+
+      `<div class="grid2">${field("fecha","Fecha",r?.fecha??today(),"date","required")}
+        ${field("km","Kilometraje · opcional",r?.km,"number",'min="0" max="2147483647" step="1" placeholder="17000"')}</div>`+
+      area("contenido","Trabajos realizados · uno por línea",r?.contenido,'required maxlength="8000" rows="6" placeholder="Se desmontó, limpió y engrasó la tijera trasera."')+
+      `<fieldset class="maintenance-plan"><legend>Próximo mantenimiento · opcional</legend><div class="grid2">
+        ${field("plazo_cantidad","Cantidad",r?.plazo_cantidad,"number",'min="1" max="365" step="1" placeholder="3"')}
+        ${selectField("plazo_unidad","Unidad",option("","Selecciona una unidad",r?.plazo_unidad)+
+          Object.entries(serviceIntervals).map(([key,[,label]])=>option(key,label,r?.plazo_unidad)).join(""))}
+      </div></fieldset>`;
   }else if(k==="moto"){
     title="Garaje moto";
     html=`<div class="grid2">${field("km_actual","Kilometraje actual",r?.km_actual,"number",'min="0" step="1"')}
@@ -1499,6 +1580,12 @@ function values(){
   }
   if(k==="moto")return {km_actual:d.km_actual?Number(d.km_actual):null,
     km_objetivo:d.km_objetivo?Number(d.km_objetivo):null,nota:d.nota||null};
+  if(k==="mantenimiento"){
+    if(!d.contenido)throw Error("Escribe al menos un trabajo realizado.");
+    if(Boolean(d.plazo_cantidad)!==Boolean(d.plazo_unidad))throw Error("Indica la cantidad y la unidad del próximo mantenimiento.");
+    return {titulo:d.titulo,fecha:d.fecha,contenido:d.contenido,km:d.km===""?null:Number(d.km),
+      plazo_cantidad:d.plazo_cantidad?Number(d.plazo_cantidad):null,plazo_unidad:d.plazo_unidad||null};
+  }
   if(k==="clase")return {...d,modulo:d.modulo||null,archivo_url:d.archivo_url||null};
   return {...d,clase_id:d.clase_id||null,fecha:d.fecha||null,
     peso:d.peso?Number(d.peso):null,archivo_url:d.archivo_url||null};
@@ -1534,6 +1621,7 @@ form.onsubmit=async e=>{
       else{
         if(k==="soporte"){S.view=data.tipo;S.steps.delete(uid(data.id))}
         else if(k==="personal"){S.view="all"}
+        else if(k==="mantenimiento"){S.view="mantenimiento"}
         else{S.view=k==="clase"?"clase":data.tipo;S.group=data.materia_id}
         S.selected={k,id:uid(data.id)};
       }
@@ -1579,11 +1667,15 @@ function palette(){
   $("#pq").value="";renderResults();$("#palette").showModal();$("#pq").focus();
 }
 function renderResults(){
-  const q=$("#pq").value,keys=isPersonal()?["personal"]:isUni()?["materia","clase","tarea"]:["soporte"];
+  const q=$("#pq").value,keys=isPersonal()?["personal","mantenimiento"]:isUni()?["materia","clase","tarea"]:["soporte"];
   const results=keys.flatMap(k=>S.data[k].filter(r=>matches(k,r,q)).map(r=>[k,r])).slice(0,60);
   $("#results").innerHTML=results.map(([k,r])=>rowHtml(k,r)).join("")||`<p class="empty">Sin resultados.</p>`;
 }
 function newEntry(){
+  if(isMotoView()){
+    if(S.errors.mantenimiento)return toast("Primero vuelve a cargar el historial de mantenimiento.");
+    return edit("mantenimiento");
+  }
   if(isPersonal())return edit("personal");
   if(!isUni())return edit("soporte");
   if(S.view==="actividad"||S.view==="evaluacion")return edit("tarea",null,{tipo:S.view});
@@ -1591,7 +1683,7 @@ function newEntry(){
   return edit("clase");
 }
 const BACKUP_VERSION=4;
-const BACKUP_ORDER=["materia","clase","tarea","soporte","personal","moto","compras"];
+const BACKUP_ORDER=["materia","clase","tarea","soporte","personal","moto","compras","mantenimiento"];
 function exportData(){
   if(S.writing)return toast("Espera a que termine el guardado.");
   if(S.loading||Object.keys(S.errors).length)return toast("Carga todos los datos antes de exportar.");
@@ -1818,7 +1910,7 @@ document.addEventListener("click",e=>{
     if($("#palette").open){
       $("#palette").close();resetFilters();
       S.view=(d.open==="soporte"||d.open==="personal")?"all":d.open==="clase"?"clase":
-        d.open==="materia"?"resumen":find("tarea",d.id)?.tipo||"actividad";
+        d.open==="materia"?"resumen":d.open==="mantenimiento"?"mantenimiento":find("tarea",d.id)?.tipo||"actividad";
     }
     openRecord(d.open,d.id);
   }

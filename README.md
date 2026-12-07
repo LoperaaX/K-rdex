@@ -15,6 +15,8 @@ La rama `main` se despliega en [Vercel](https://mikardex.vercel.app/).
 
 Antes de desplegar los horarios de Universidad, ejecuta `horarios.sql` en el SQL Editor del proyecto de Supabase. Los bloques semanales se guardan por materia y aparecen en el calendario entre las fechas de inicio y fin del período.
 
+Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql` en el SQL Editor de Supabase. El historial admite fecha, kilometraje opcional, trabajos realizados y un plazo opcional desde la fecha del servicio.
+
 ## Uso
 
 La interfaz se sirve como archivos estáticos. Si cambias las clases de Tailwind usadas en `index.html` o `app.js`, regenera la hoja de estilos con `npx tailwindcss@3.4.17 --content "index.html,app.js" --output glass-utilities.css`.
@@ -43,8 +45,9 @@ La interfaz se sirve como archivos estáticos. Si cambias las clases de Tailwind
 ## Copia de seguridad
 
 Abre Configuración desde tu perfil y elige **Exportar** en **Respaldo de datos**.
-La copia JSON incluye Soporte, Universidad y Personal, con el kilometraje y la
-lista de compras. Los documentos de OneDrive y Drive se respaldan mediante sus enlaces.
+La copia JSON incluye Soporte, Universidad y Personal, con el kilometraje, el
+historial de mantenimiento y la lista de compras. Los documentos de OneDrive y
+Drive se respaldan mediante sus enlaces.
 
 **Importar** acepta copias de las versiones 2, 3 y 4. Actualiza los registros que
 coinciden con la copia y conserva los demás. Si el respaldo contiene el estado de
