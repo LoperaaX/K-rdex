@@ -15,7 +15,7 @@ La rama `main` se despliega en [Vercel](https://mikardex.vercel.app/).
 
 Antes de desplegar los horarios de Universidad, ejecuta `horarios.sql` en el SQL Editor del proyecto de Supabase. Los bloques semanales se guardan por materia y aparecen en el calendario entre las fechas de inicio y fin del período.
 
-Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql` en el SQL Editor de Supabase. El historial admite fecha, kilometraje opcional, trabajos realizados y un plazo opcional desde la fecha del servicio.
+Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql` y después `mantenimiento-kilometraje.sql` en el SQL Editor de Supabase. Cada registro requiere la fecha o el kilometraje del servicio y los trabajos realizados. El siguiente mantenimiento se puede indicar por tiempo, por kilometraje o por ambos.
 
 ## Uso
 

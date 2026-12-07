@@ -847,7 +847,7 @@ function formatKm(km){
   return Number(km).toLocaleString("es-CO");
 }
 function maintenanceHistory(){
-  return [...S.data.mantenimiento].sort((a,b)=>b.fecha.localeCompare(a.fecha)||
+  return [...S.data.mantenimiento].sort((a,b)=>(b.fecha||b.created_at.slice(0,10)).localeCompare(a.fecha||a.created_at.slice(0,10))||
     b.created_at.localeCompare(a.created_at));
 }
 function maintenanceMeta(r){
@@ -867,7 +867,7 @@ function nextMaintenanceDate(fecha, cantidad, unidad){
 }
 function nextMaintenanceHtml(r){
   const units=serviceIntervals[r?.plazo_unidad];
-  if(!units||!r.plazo_cantidad)return '<p class="muted">Sin plazo programado.</p>';
+  if(!units||!r.fecha||!r.plazo_cantidad)return "";
   const n=r.plazo_cantidad;
   const next=nextMaintenanceDate(r.fecha,n,r.plazo_unidad);
   const days=(Date.parse(next)-Date.parse(today()))/86400000;
@@ -875,16 +875,30 @@ function nextMaintenanceHtml(r){
   const status=days===0?"Programado para hoy":days>0?
     `Falta${count===1?"":"n"} ${count} ${count===1?"día":"días"}`:
     `Vencido hace ${count} ${count===1?"día":"días"}`;
-  return `<p><b>${dateText(next)}</b> · ${status}</p>
-    <p class="muted">${n} ${units[n===1?0:1]} desde el mantenimiento registrado.</p>`;
+  return `<div><p><b>${dateText(next)}</b> · ${status}</p>
+    <p class="muted">${n} ${units[n===1?0:1]} desde el mantenimiento registrado.</p></div>`;
 }
+function nextMaintenanceKmHtml(r){
+  if(!r?.intervalo_km||r.km==null)return "";
+  const target=r.km+r.intervalo_km;
+  const currentKm=S.data.moto[0]?.km_actual;
+  const remaining=currentKm>=r.km&&currentKm!=null?target-currentKm:null;
+  const status=remaining==null?"":remaining===0?" · Toca ahora":remaining>0?
+    ` · Faltan ${formatKm(remaining)} km`:` · Vencido hace ${formatKm(-remaining)} km`;
+  return `<div><p><b>${formatKm(target)} km</b> (odómetro)${status}</p>
+    <p class="muted">${formatKm(r.intervalo_km)} km desde ${esc(titleOf(r))} a los ${formatKm(r.km)} km.</p></div>`;
+}
+const noServicePlan='<p class="muted">Sin plazo programado.</p>';
 function motoProgress(){
   const moto=S.data.moto[0];
   const pct=moto?.km_objetivo>0?Math.max(0,Math.min(100,Math.round(100*(moto.km_actual||0)/moto.km_objetivo))):0;
   return motoWidgetHtml(moto,pct);
 }
 function motoHome(){
-  const last=maintenanceHistory()[0];
+  const history=maintenanceHistory();
+  const lastDated=history.find(r=>r.fecha);
+  const byKm=history.filter(r=>r.intervalo_km).sort((a,b)=>b.km-a.km)[0];
+  const plan=nextMaintenanceHtml(lastDated)+nextMaintenanceKmHtml(byKm);
   return `<div class="max-w-4xl mx-auto space-y-5">
     <h1 class="font-serif-editorial text-4xl text-white">Mi moto</h1>
     <section class="glass-box p-5 space-y-3">
@@ -892,7 +906,7 @@ function motoHome(){
       <div class="space-y-1">
         <h3 class="eyebrow">Próximo mantenimiento</h3>
         ${S.loading?"<p>Cargando…</p>":S.errors.mantenimiento?
-          '<p class="muted">El historial no está disponible.</p>':nextMaintenanceHtml(last)}
+          '<p class="muted">El historial no está disponible.</p>':plan||noServicePlan}
       </div>
     </section>
     ${motoProgress()}
@@ -905,7 +919,7 @@ function maintenanceDetail(r){
   </section>
   <section class="glass-box p-5 space-y-3">
     <h2 class="eyebrow">Próximo mantenimiento</h2>
-    ${nextMaintenanceHtml(r)}
+    ${nextMaintenanceHtml(r)+nextMaintenanceKmHtml(r)||noServicePlan}
   </section>`;
 }
 function motoWidgetHtml(moto, pct){
@@ -1453,14 +1467,14 @@ function edit(k,r=null,preset={}){
   }else if(k==="mantenimiento"){
     title=r?"Editar mantenimiento":"Registrar mantenimiento";
     html=field("titulo","Mantenimiento",r?.titulo,"text",'required maxlength="200" placeholder="Mantenimiento general"')+
-      `<div class="grid2">${field("fecha","Fecha",r?.fecha??today(),"date","required")}
+      `<div class="grid2">${field("fecha","Fecha · si la conoces",r?r.fecha:today(),"date")}
         ${field("km","Kilometraje · opcional",r?.km,"number",'min="0" max="2147483647" step="1" placeholder="17000"')}</div>`+
       area("contenido","Trabajos realizados · uno por línea",r?.contenido,'required maxlength="8000" rows="6" placeholder="Se desmontó, limpió y engrasó la tijera trasera."')+
       `<fieldset class="maintenance-plan"><legend>Próximo mantenimiento · opcional</legend><div class="grid2">
         ${field("plazo_cantidad","Cantidad",r?.plazo_cantidad,"number",'min="1" max="365" step="1" placeholder="3"')}
         ${selectField("plazo_unidad","Unidad",option("","Selecciona una unidad",r?.plazo_unidad)+
           Object.entries(serviceIntervals).map(([key,[,label]])=>option(key,label,r?.plazo_unidad)).join(""))}
-      </div></fieldset>`;
+      </div>${field("intervalo_km","Intervalo desde este servicio (km)",r?.intervalo_km,"number",'min="1" max="2147483647" step="1" placeholder="2500"')}</fieldset>`;
   }else if(k==="moto"){
     title="Garaje moto";
     html=`<div class="grid2">${field("km_actual","Kilometraje actual",r?.km_actual,"number",'min="0" step="1"')}
@@ -1582,9 +1596,13 @@ function values(){
     km_objetivo:d.km_objetivo?Number(d.km_objetivo):null,nota:d.nota||null};
   if(k==="mantenimiento"){
     if(!d.contenido)throw Error("Escribe al menos un trabajo realizado.");
+    if(!d.fecha&&d.km==="")throw Error("Indica la fecha o el kilometraje del mantenimiento.");
     if(Boolean(d.plazo_cantidad)!==Boolean(d.plazo_unidad))throw Error("Indica la cantidad y la unidad del próximo mantenimiento.");
-    return {titulo:d.titulo,fecha:d.fecha,contenido:d.contenido,km:d.km===""?null:Number(d.km),
-      plazo_cantidad:d.plazo_cantidad?Number(d.plazo_cantidad):null,plazo_unidad:d.plazo_unidad||null};
+    if(d.plazo_cantidad&&!d.fecha)throw Error("Indica la fecha del mantenimiento para calcular un plazo de tiempo.");
+    if(d.intervalo_km&&d.km==="")throw Error("Indica el kilometraje del mantenimiento para calcular el próximo servicio.");
+    return {titulo:d.titulo,fecha:d.fecha||null,contenido:d.contenido,km:d.km===""?null:Number(d.km),
+      plazo_cantidad:d.plazo_cantidad?Number(d.plazo_cantidad):null,plazo_unidad:d.plazo_unidad||null,
+      intervalo_km:d.intervalo_km?Number(d.intervalo_km):null};
   }
   if(k==="clase")return {...d,modulo:d.modulo||null,archivo_url:d.archivo_url||null};
   return {...d,clase_id:d.clase_id||null,fecha:d.fecha||null,
