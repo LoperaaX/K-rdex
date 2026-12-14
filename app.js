@@ -33,7 +33,8 @@ const emptyData = () => Object.fromEntries(Object.keys(table).map(k=>[k,[]]));
 const S = {
   user:null, data:emptyData(), space:"soporte", view:"all", semOpen:null,
   group:"", chip:"", q:"", selected:null, variables:new Map(), steps:new Map(),
-  month:new Date(), day:"", edit:null, loading:false, writing:false, errors:{}, epoch:0
+  month:new Date(), day:"", edit:null, pending:new Set(), writing:false, errors:{}, epoch:0,
+  get loading(){return this.pending.size>0}
 };
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g,
@@ -108,11 +109,24 @@ function changeView(v){
   clearSelection(); S.view=v; S.chip=""; S.q=""; S.day=""; $("#q").value="";
   render();
 }
-function openRecord(k,id){
+function supportListRow(id){
+  return $(`#items [data-open="soporte"][data-id="${window.CSS.escape(uid(id))}"]`);
+}
+function renderSupportSelection(row){
+  closeRecordMenu();
+  const previous=$("#items .active");
+  previous?.classList.remove("active");
+  previous?.setAttribute("aria-pressed","false");
+  row?.classList.add("active");
+  row?.setAttribute("aria-pressed","true");
+  renderDetail();
+}
+function openRecord(k,id,fromList=false){
   if(!find(k,id))return;
   if(k==="materia"){S.group=id;openSemFor(id);changeView("resumen");return}
   clearSelection(); S.selected={k,id};
-  render();
+  const row=fromList&&k==="soporte"?supportListRow(id):null;
+  if(row)renderSupportSelection(row);else render();
   focusDetail();
 }
 function focusDetail(){
@@ -121,14 +135,38 @@ function focusDetail(){
   const stacked = matchMedia("(max-width: 1023px)").matches;
   detail.scrollIntoView({block:stacked || $("#recordList").hidden ? "start" : "nearest"});
 }
-function matches(k,r,q){
+const searchTextByRow=new WeakMap();
+function queryWords(q){return norm(q).trim().split(/\s+/).filter(Boolean)}
+function searchText(k,r){
+  const matters=k==="clase"||k==="tarea"||k==="materia"?S.data.materia:null;
+  const cached=searchTextByRow.get(r);
+  if(cached?.kind===k&&cached.matters===matters)return cached.text;
   const note=k==="soporte"&&r.tipo==="nota"?learningContent(r.contenido):null;
   const cierre=k==="soporte"&&r.tipo==="proceso"?null:r.cierre;
-  const h=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,note?.steps,r.descripcion,plain(r.resumen),cierre,
+  const text=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,note?.steps,r.descripcion,plain(r.resumen),cierre,
     r.categoria,r.aplicacion,r.modulo,r.estado,r.tipo,r.fecha,
     k==="mantenimiento"&&r.km!=null?[r.km,formatKm(r.km)].join(" "):"",
-    k!=="soporte"&&k!=="personal"&&k!=="mantenimiento"?subject(r.materia_id):""].filter(Boolean).join(" "));
-  return norm(q).trim().split(/\s+/).every(w=>h.includes(w));
+    matters?subject(r.materia_id):""].filter(Boolean).join(" "));
+  searchTextByRow.set(r,{kind:k,matters,text});
+  return text;
+}
+function matches(k,r,words){
+  if(!words.length)return true;
+  const text=searchText(k,r);
+  return words.every(w=>text.includes(w));
+}
+function prepareSearchWhenIdle(k,rows,epoch){
+  if(rows.length<100||!window.requestIdleCallback||!searchTables().includes(k))return;
+  let next=0;
+  function prepare(deadline){
+    if(epoch!==S.epoch||S.data[k]!==rows)return;
+    const until=performance.now()+4;
+    while(next<rows.length&&deadline.timeRemaining()>1&&performance.now()<until){
+      searchText(k,rows[next++]);
+    }
+    if(next<rows.length)window.requestIdleCallback(prepare);
+  }
+  window.requestIdleCallback(prepare);
 }
 function scoped(k){
   return S.data[k].filter(r=>!S.group||
@@ -140,7 +178,14 @@ function isMatterSummary(){
 function classesByDate(){
   return scoped("clase").sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||""));
 }
-function entries(){
+function listTable(){
+  return isMotoView()?"mantenimiento":isPersonal()?"personal":!isUni()?"soporte":S.view==="clase"?"clase":"tarea";
+}
+let listCache;
+function baseEntries(){
+  const source=S.data[listTable()], lessons=isMatterSummary()?S.data.clase:null;
+  if(listCache?.source===source&&listCache.lessons===lessons&&listCache.view===S.view&&listCache.group===S.group)
+    return listCache.rows;
   let rows;
   if(isMotoView()){
     rows=maintenanceHistory().map(r=>["mantenimiento",r]);
@@ -162,14 +207,14 @@ function entries(){
       (S.view==="calendario"?!!r.fecha:r.tipo===S.view))
       .sort((a,b)=>(a.fecha||"9999").localeCompare(b.fecha||"9999")).map(r=>["tarea",r]);
   }
-  const matchesFilters=rows.filter(([k,r])=>
-    (!S.chip||(k==="soporte"?r.categoria:k==="clase"?r.modulo:r.estado)===S.chip)&&matches(k,r,S.q));
-  if(isMatterSummary()){
-    for(const lesson of classesByDate()){
-      if(matches("clase",lesson,S.q))matchesFilters.push(["clase",lesson]);
-    }
-  }
-  return matchesFilters;
+  if(lessons)rows=rows.concat(classesByDate().map(r=>["clase",r]));
+  listCache={source,lessons,view:S.view,group:S.group,rows};
+  return rows;
+}
+function entries(){
+  const words=queryWords(S.q), split=isMatterSummary();
+  return baseEntries().filter(([k,r])=>
+    (!S.chip||(split&&k==="clase")||(k==="soporte"?r.categoria:k==="clase"?r.modulo:r.estado)===S.chip)&&matches(k,r,words));
 }
 
 // ───────────── Sesión y lectura ─────────────
@@ -184,18 +229,38 @@ async function readAll(k){
   }
   return rows;
 }
-async function load(){
-  const epoch=++S.epoch; S.loading=true; S.errors={}; render();
-  await Promise.all(Object.keys(table).map(async k=>{
-    try {const rows=await readAll(k);if(epoch===S.epoch)S.data[k]=rows}
+async function load(keys=Object.keys(table)){
+  const epoch=++S.epoch;
+  S.pending=new Set(keys);
+  for(const k of keys)delete S.errors[k];
+  render();
+  await Promise.all(keys.map(async k=>{
+    try{
+      const rows=await readAll(k);
+      if(epoch===S.epoch){
+        S.data[k]=rows;
+        prepareSearchWhenIdle(k,rows,epoch);
+      }
+    }
     catch(e){if(epoch===S.epoch)S.errors[k]=errorMessage(e)}
+    if(epoch!==S.epoch)return;
+    S.pending.delete(k);
+    if(isTodayView()){
+      refreshToday(k);
+      const sidebarTables=isUni()?["materia","clase","tarea"]:isPersonal()?["personal"]:["soporte"];
+      if(sidebarTables.includes(k))renderSide();
+    }else if(visibleTables().includes(k))render();
+    if($("#palette").open&&searchTables().includes(k))renderResults();
+    if(!S.loading){
+      const retry=$('#detail [data-act="reload"]');
+      if(retry)retry.disabled=false;
+    }
   }));
-  if(epoch===S.epoch){S.loading=false;render()}
 }
 function session(user){
   if(!user){
     ++S.epoch; S.user=null; S.data=emptyData(); S.errors={}; S.steps.clear();
-    clearSelection(); S.edit=null; S.writing=false; S.loading=false;
+    clearSelection(); S.edit=null; S.writing=false; S.pending.clear(); listCache=null;
     for(const d of document.querySelectorAll("dialog[open]"))d.close();
     $("#shell").hidden=true; $("#auth").hidden=false; $("#boot").hidden=true;
     $("#password").value=""; $("#detail").replaceChildren(); $("#items").replaceChildren();
@@ -317,12 +382,12 @@ function rowHtml(k,r,showTaskType=false){
     <small class="text-[11px] text-zinc-400 truncate">${esc(meta)}</small><b class="text-[13.5px] font-semibold text-white truncate">${r.fijado?"◆ ":""}${esc(titleOf(r))}</b>
     <span class="text-xs text-zinc-400 truncate">${esc(desc||"")}</span></button>`;
 }
-function relevantErrors(){
-  if(isTodayView())return Object.keys(S.errors).filter(k=>["soporte","materia","tarea","moto","mantenimiento"].includes(k));
-  const pers=["personal","moto","mantenimiento","rodaje","compras"];
-  return Object.keys(S.errors).filter(k=>
-    isMotoView()?["mantenimiento","moto","rodaje"].includes(k):
-      isPersonal()?["personal","moto","compras"].includes(k):isUni()?(k!=="soporte"&&!pers.includes(k)):k==="soporte");
+function visibleTables(){
+  if(isTodayView())return Object.values(todayCardTables).flat();
+  if(isMotoView())return ["mantenimiento","moto","rodaje"];
+  if(isPersonal())return ["personal","moto","compras"];
+  if(isUni())return ["materia","clase","tarea"];
+  return ["soporte"];
 }
 function renderList(){
   const views=isUni()?uniViews:isPersonal()?personalViews:{all:"Todo",fijadas:"Fijadas",...types};
@@ -338,10 +403,14 @@ function renderList(){
   const sel=$("#chipSel"),all=!isUni()?"Todas las categorías":k==="clase"?"Todos los módulos":"Todos los estados";
   sel.hidden=k!=="soporte"&&!chips.length;
   sel.innerHTML=option("",all,S.chip)+chips.map(([v,t])=>option(v,t,S.chip)).join("");
+  sel.setAttribute("aria-label",isMatterSummary()?"Estado de actividades y evaluaciones":"Filtrar");
+  renderListRows();
+}
+function renderListRows(){
   const split=isMatterSummary();
-  sel.setAttribute("aria-label",split?"Estado de actividades y evaluaciones":"Filtrar");
   const l=entries();
-  $("#listCount").textContent=S.loading?"Cargando…":`${l.length} ${l.length===1?"registro":"registros"}`;
+  const loading=S.pending.has(listTable())||(split&&S.pending.has("clase"));
+  $("#listCount").textContent=loading?"Cargando…":`${l.length} ${l.length===1?"registro":"registros"}`;
   const items=$("#items");
   items.classList.toggle("matter-summary-list",split);
   items.classList.toggle("space-y-1",!split);
@@ -353,26 +422,29 @@ function renderList(){
     return;
   }
   items.innerHTML=l.map(([t,r])=>rowHtml(t,r)).join("")||
-    `<p class="text-xs text-zinc-500 p-4">${S.loading?"Cargando…":"No hay registros en esta vista."}</p>`;
+    `<p class="text-xs text-zinc-500 p-4">${loading?"Cargando…":"No hay registros en esta vista."}</p>`;
 }
 function matterListSection(id,title,rows,emptyMessage){
+  const loading=S.pending.has(id==="matter-classes"?"clase":"tarea");
   return `<section class="matter-list-section" aria-labelledby="${id}">
     <h3 id="${id}" class="eyebrow">${title}</h3>
     <div class="matter-list-rows">${rows.map(([kind,record])=>rowHtml(kind,record,true)).join("")||
-      `<div class="uni-empty">${S.loading?"":universityIcon(id==="matter-classes"?"calendario":"evaluacion")}
-        <p>${S.loading?"Cargando…":emptyMessage}</p></div>`}</div>
+      `<div class="uni-empty">${loading?"":universityIcon(id==="matter-classes"?"calendario":"evaluacion")}
+        <p>${loading?"Cargando…":emptyMessage}</p></div>`}</div>
   </section>`;
 }
 function loadAlert(){
-  const errors=relevantErrors();if(!errors.length)return "";
+  const errors=visibleTables().filter(k=>Object.hasOwn(S.errors,k));if(!errors.length)return "";
   return `<div class="box"><b>No se pudieron leer todos los datos</b>
     <p class="err">${errors.map(k=>esc(table[k]+": "+S.errors[k])).join("<br>")}</p>
-    ${action("reload","Reintentar")}</div>`;
+    <button type="button" class="btn" data-act="reload" ${S.loading?"disabled":""}>Reintentar</button></div>`;
 }
 function render(){
   closeRecordMenu();
   if(!S.user)return;
-  renderSide(); renderList(); renderDetail();
+  renderSide();
+  if(!isTodayView())renderList();
+  renderDetail();
 }
 
 // ───────────── Plantillas y detalle de soporte ─────────────
@@ -428,11 +500,20 @@ function supportChecklist(r,text){
   const steps=supportSteps(text);
   if(!steps.length)return "";
   const done=S.steps.get(uid(r.id))||new Set();
-  return `<div class="box"><p class="eyebrow">Lista de comprobación · esta sesión</p>
+  return `<div class="box" data-checklist><p class="eyebrow">Lista de comprobación · esta sesión</p>
     <progress value="${done.size}" max="${steps.length}" aria-label="Progreso de la lista de comprobación"></progress>
-    <small>${done.size} de ${steps.length} ${steps.length===1?"paso":"pasos"}</small>
+    <small data-step-count aria-live="polite">${checklistCount(done.size,steps.length)}</small>
     ${steps.map((v,i)=>`<label class="step"><input type="checkbox" data-step="${i}" ${done.has(i)?"checked":""}><span>${esc(v)}</span></label>`).join("")}
-    ${done.size?action("resetsteps","Reiniciar pasos"):""}</div>`;
+    <button type="button" class="btn" data-act="resetsteps" ${done.size?"":"hidden"}>Reiniciar pasos</button></div>`;
+}
+function checklistCount(done,total){
+  return `${done} de ${total} ${total===1?"paso":"pasos"}`;
+}
+function updateChecklist(checklist,done){
+  const progress=checklist.querySelector("progress");
+  progress.value=done;
+  checklist.querySelector("[data-step-count]").textContent=checklistCount(done,progress.max);
+  checklist.querySelector('[data-act="resetsteps"]').hidden=!done;
 }
 
 // Store learning fields in the existing text column and still read older plain notes.
@@ -882,7 +963,7 @@ function rideStats(readings,day){
 }
 function rideLogHtml(stats){
   if(S.errors.rodaje)return "";
-  if(S.loading)return '<section class="glass-box moto-ride-log"><h2>Bitácora del odómetro</h2><p>Cargando lecturas…</p></section>';
+  if(S.pending.has("rodaje"))return '<section class="glass-box moto-ride-log"><h2>Bitácora del odómetro</h2><p>Cargando lecturas…</p></section>';
   const recent=stats.rows.slice(-7).reverse();
   return `<section class="glass-box moto-ride-log" aria-labelledby="ride-log-title">
     <h2 id="ride-log-title">Bitácora del odómetro</h2>
@@ -897,12 +978,22 @@ function rideLogHtml(stats){
 function serviceEta(remaining,pace){
   return remaining>0&&pace?`<p class="muted">A tu ritmo, en unos ${Math.max(1,Math.round(remaining/pace))} días.</p>`:"";
 }
-function todayHome(){
-  const day=bikeDay();
+const todayCardTables={uni:["materia","tarea"],soporte:["soporte"],moto:["moto","mantenimiento"]};
+const todayCardLabels={uni:"Universidad",soporte:"Soporte",moto:"Mi moto"};
+function todayUniversity(day){
   const tasks=S.data.tarea.filter(r=>r.fecha&&r.estado!=="completada")
     .sort((a,b)=>a.fecha.localeCompare(b.fecha));
   const task=tasks.find(r=>r.fecha>=day)||tasks.at(-1);
+  return {title:task?.titulo||"Sin entregas con fecha pendientes",
+    summary:task?`${subject(task.materia_id)} · ${dateText(task.fecha)}${task.fecha<day?" · Pendiente vencida":""}`:"",
+    jump:task?`tarea:${task.id}`:"uni",button:task?"Abrir entrega":"Abrir Universidad"};
+}
+function todaySupport(){
   const pinned=S.data.soporte.filter(r=>r.fijado).sort((a,b)=>(b.updated_at||"").localeCompare(a.updated_at||""))[0];
+  return {title:pinned?.titulo||"Sin entradas fijadas",summary:pinned?.aplicacion,
+    jump:pinned?`soporte:${pinned.id}`:"soporte",button:pinned?"Abrir entrada":"Abrir Soporte"};
+}
+function todayMoto(){
   const services=Object.keys(recurringServices).map(kind=>({kind,record:latestRecurringService(kind)}));
   const stop=sharedServiceStop(services);
   const next=services.filter(({record})=>record).sort((a,b)=>serviceTarget(a.record)-serviceTarget(b.record))[0];
@@ -911,23 +1002,35 @@ function todayHome(){
   const rideTitle=stop?"Parada de mantenimiento":next?recurringServices[next.kind].title:"";
   const rideStatus=km==null||mileage==null?"":mileage===km?" · Toca ahora":mileage<km?
     ` · Faltan ${formatKm(km-mileage)} km`:` · ${formatKm(mileage-km)} km de atraso`;
-  const items=[
-    {space:"Universidad",title:task?.titulo,summary:task?`${subject(task.materia_id)} · ${dateText(task.fecha)}${task.fecha<day?" · Pendiente vencida":""}`:"",
-      jump:task?`tarea:${task.id}`:"uni",empty:"Sin entregas con fecha pendientes",button:task?"Abrir entrega":"Abrir Universidad"},
-    {space:"Soporte",title:pinned?.titulo,summary:pinned?.aplicacion,jump:pinned?`soporte:${pinned.id}`:"soporte",
-      empty:"Sin entradas fijadas",button:pinned?"Abrir entrada":"Abrir Soporte"},
-    {space:"Mi moto",title:rideTitle,summary:km==null?"":formatKm(km)+" km"+rideStatus,
-      jump:stop?"moto":next?`mantenimiento:${next.record.id}`:"moto",empty:"Sin servicios programados",button:"Abrir Mi moto"}
-  ];
+  return {title:rideTitle||"Sin servicios programados",summary:km==null?"":formatKm(km)+" km"+rideStatus,
+    jump:stop?"moto":next?`mantenimiento:${next.record.id}`:"moto",button:"Abrir Mi moto"};
+}
+const todayCardContent={uni:todayUniversity,soporte:todaySupport,moto:todayMoto};
+function todayCardHtml(kind,day){
+  const heading=`<h2 class="eyebrow">${todayCardLabels[kind]}</h2>`;
+  const keys=todayCardTables[kind];
+  if(keys.some(k=>S.pending.has(k)))return heading+'<p class="muted" role="status">Cargando…</p>';
+  const unavailable=keys.some(k=>S.errors[k]);
+  const item=unavailable?
+    {title:"Datos no disponibles",jump:kind,button:"Abrir "+todayCardLabels[kind]}:todayCardContent[kind](day);
+  return heading+`<p class="today-card-title">${esc(item.title)}</p>
+    ${item.summary?`<p class="muted">${esc(item.summary)}</p>`:""}
+    <button type="button" class="pill-btn" data-today-jump="${esc(item.jump)}">${item.button}</button>`;
+}
+function todayHome(){
+  const day=bikeDay();
   return `<section class="today-page">
     <header><h1 class="font-serif-editorial text-4xl text-white">Hoy</h1><p class="muted">${dateText(day)}</p></header>
-    ${S.loading?"<p>Cargando tus pendientes…</p>":`<div class="today-grid">${items.map(item=>`<section class="glass-box today-card">
-      <h2 class="eyebrow">${item.space}</h2>
-      <p class="today-card-title">${esc(item.title||item.empty)}</p>
-      ${item.summary?`<p class="muted">${esc(item.summary)}</p>`:""}
-      <button type="button" class="pill-btn" data-today-jump="${esc(item.jump)}">${item.button}</button>
-    </section>`).join("")}</div>`}
+    <div class="today-grid">${Object.keys(todayCardTables).map(kind=>`<section class="glass-box today-card"
+      data-today-card="${kind}" aria-live="polite">${todayCardHtml(kind,day)}</section>`).join("")}</div>
   </section>`;
+}
+function refreshToday(key){
+  const kind=Object.keys(todayCardTables).find(kind=>todayCardTables[kind].includes(key));
+  if(!kind)return;
+  const card=$(`[data-today-card="${kind}"]`);
+  if(card&&!todayCardTables[kind].some(k=>S.pending.has(k)))card.innerHTML=todayCardHtml(kind,bikeDay());
+  if(S.errors[key])$("#today-errors").innerHTML=loadAlert();
 }
 function maintenanceHistory(){
   return [...S.data.mantenimiento].sort((a,b)=>(b.fecha||b.created_at.slice(0,10)).localeCompare(a.fecha||a.created_at.slice(0,10))||
@@ -980,6 +1083,7 @@ function motoProgress(){
 }
 function motoHome(){
   const currentKm=S.data.moto[0]?.km_actual;
+  const odometerDisabled=visibleTables().some(k=>S.pending.has(k))||S.errors.moto;
   const stats=rideStats(S.data.rodaje,bikeDay());
   const services=Object.keys(recurringServices).map(kind=>({kind,record:latestRecurringService(kind)}));
   const stop=sharedServiceStop(services);
@@ -993,13 +1097,13 @@ function motoHome(){
       <div class="moto-odometer-controls">
         <div class="moto-odometer-input">
           <input id="moto-km" name="km" class="glass-input" type="number" inputmode="numeric" min="0" max="2147483647" step="1"
-            value="${esc(currentKm)}" required ${S.loading||S.errors.moto?"disabled":""}>
+            value="${esc(currentKm)}" required ${odometerDisabled?"disabled":""}>
           <span aria-hidden="true">km</span>
         </div>
-        <button type="submit" class="pill-btn pill-primary" ${S.loading||S.errors.moto?"disabled":""}>Actualizar km</button>
+        <button type="submit" class="pill-btn pill-primary" ${odometerDisabled?"disabled":""}>Actualizar km</button>
       </div>
     </form>
-    ${S.loading?"<p>Cargando mantenimiento…</p>":S.errors.mantenimiento?"":stop?
+    ${S.pending.has("mantenimiento")?"<p>Cargando mantenimiento…</p>":S.errors.mantenimiento?"":stop?
       serviceStopHtml(stop,currentKm,stats.pace):`<div class="moto-service-grid">
         ${services.map(({kind,record})=>recurringServiceCard(kind,record,currentKm,stats.pace)).join("")}
       </div>`}
@@ -1082,7 +1186,7 @@ function recurringServiceCard(kind,record,currentKm,pace){
 }
 async function saveMotoOdometer(e){
   e.preventDefault();
-  if(S.writing||S.loading||S.errors.moto)return;
+  if(S.writing||["moto","rodaje","mantenimiento"].some(k=>S.pending.has(k))||S.errors.moto)return;
   const km=e.target.elements.km.valueAsNumber;
   if(!Number.isInteger(km)||km<0||km>2147483647)return;
   const epoch=S.epoch;
@@ -1167,7 +1271,7 @@ function motoWidgetHtml(moto, pct){
   </div>`;
 }
 async function saveDashboardRecord(kind, record, values){
-  if (S.writing) return;
+  if (S.writing||S.pending.has(kind)) return;
   const epoch = S.epoch;
   S.writing = true;
   try {
@@ -1338,15 +1442,20 @@ function personalHome(){
 
 async function addCompra(texto){
   if(!texto||!texto.trim())return;
-  const epoch=S.epoch;
-  const {data,error}=await db.from(table.compras).insert({texto:texto.trim()}).select().single();
-  if(error)return toast(errorMessage(error));
-  if(epoch!==S.epoch)return;
-  S.data.compras.unshift(data);renderDetail();
+  if(S.pending.has("compras"))return toast("Espera a que carguen las compras.");
+  const epoch=S.epoch;S.writing=true;
+  try{
+    const {data,error}=await db.from(table.compras).insert({texto:texto.trim()}).select().single();
+    if(epoch!==S.epoch)return;
+    if(error)throw error;
+    S.data.compras.unshift(data);
+  }finally{
+    if(epoch===S.epoch){S.writing=false;renderDetail()}
+  }
 }
 async function toggleCompra(id){
   const item=S.data.compras.find(x=>uid(x.id)===uid(id));
-  if(!item||S.writing)return;
+  if(!item||S.writing||S.pending.has("compras"))return;
   const epoch=S.epoch;S.writing=true;
   try{
     const {data,error}=await db.from(table.compras).update({hecho:!item.hecho}).eq("id",id).select().single();
@@ -1404,7 +1513,9 @@ function renderDetail(){
   } else {
     html = isMotoView() ? "" : isUni() ? uniHome() : isPersonal() ? personalHome() : supportHome();
   }
-  $("#detail").innerHTML = loadAlert() + (isMotoView()?motoHome():"") + html;
+  const alert=loadAlert();
+  $("#detail").innerHTML = (isTodayView()?`<div id="today-errors">${alert}</div>`:alert) +
+    (isMotoView()?motoHome():"") + html;
   const odometer=$("#moto-odometer");
   if(odometer)odometer.onsubmit=saveMotoOdometer;
   const form = $("#qsForm");
@@ -1632,7 +1743,9 @@ form.addEventListener("click",e=>{
   }
 });
 function edit(k,r=null,preset={}){
-  if(S.writing||S.loading)return toast("Espera a que termine la operación.");
+  const requiredTables=k==="tarea"?["tarea","materia","clase"]:k==="clase"?["clase","materia"]:
+    k==="horario"?["materia"]:k==="mantenimiento"?["mantenimiento","moto"]:k==="moto"?["moto","rodaje"]:[k];
+  if(S.writing||requiredTables.some(key=>S.pending.has(key)))return toast("Espera a que termine la operación.");
   if((k==="clase"||k==="tarea")&&!S.data.materia.length){
     toast("Primero crea la materia. Después podrás añadir clases y actividades.");return edit("materia");
   }
@@ -1854,8 +1967,10 @@ function values(){
     peso:d.peso?Number(d.peso):null,archivo_url:d.archivo_url||null};
 }
 function upsertLocal(k,r){
-  const i=S.data[k].findIndex(x=>uid(x.id)===uid(r.id));
-  if(i<0)S.data[k].unshift(r);else S.data[k][i]=r;
+  const rows=S.data[k].slice();
+  const i=rows.findIndex(x=>uid(x.id)===uid(r.id));
+  if(i<0)rows.unshift(r);else rows[i]=r;
+  S.data[k]=rows;
 }
 async function saveRow(k,id,v){
   const epoch=S.epoch;
@@ -1927,6 +2042,7 @@ form.onsubmit=async e=>{
 async function updateCurrent(v){
   const r=current(),k=S.selected?.k,epoch=S.epoch;
   if(!r||S.writing)return;
+  if(S.pending.has(k))return toast("Espera a que cargue esta sección.");
   S.writing=true;
   try{
     const row=await saveRow(k,r.id,v);if(epoch!==S.epoch)return;
@@ -1936,6 +2052,7 @@ async function updateCurrent(v){
 async function removeCurrent(){
   const r=current(),k=S.selected?.k;
   if(!r||S.writing)return;
+  if(S.pending.has(k)||(k==="clase"&&S.pending.has("tarea")))return toast("Espera a que cargue esta sección.");
   if(k==="clase"&&S.data.tarea.some(a=>a.clase_id===r.id))
     return toast("Desvincula primero las actividades de esta clase desde su editor.");
   if(!confirm(`¿Borrar «${titleOf(r)}»? Esta acción no se puede deshacer.`))return;
@@ -1954,10 +2071,21 @@ function palette(){
   $("#paletteSpaceName").textContent = {soporte:"Soporte",uni:"Universidad",personal:"Personal"}[S.space];
   $("#pq").value="";renderResults();$("#palette").showModal();$("#pq").focus();
 }
+function searchTables(){
+  return isPersonal()?["personal","mantenimiento"]:isUni()?["materia","clase","tarea"]:["soporte"];
+}
 function renderResults(){
-  const q=$("#pq").value,keys=isPersonal()?["personal","mantenimiento"]:isUni()?["materia","clase","tarea"]:["soporte"];
-  const results=keys.flatMap(k=>S.data[k].filter(r=>matches(k,r,q)).map(r=>[k,r])).slice(0,60);
-  $("#results").innerHTML=results.map(([k,r])=>rowHtml(k,r)).join("")||`<p class="empty">Sin resultados.</p>`;
+  const words=queryWords($("#pq").value),keys=searchTables();
+  const results=[];
+  for(const k of keys){
+    for(const r of S.data[k]){
+      if(matches(k,r,words))results.push(rowHtml(k,r));
+      if(results.length===60)break;
+    }
+    if(results.length===60)break;
+  }
+  $("#results").innerHTML=results.join("")||
+    `<p class="empty">${keys.some(k=>S.pending.has(k))?"Cargando…":"Sin resultados."}</p>`;
 }
 function newEntry(){
   if(isMotoView()){
@@ -2067,6 +2195,14 @@ async function act(a){
   if(a==="setclose")return $("#settings").close();
   if(a==="recclose")return $("#recover").close();
   if(a==="back"){
+    if(S.selected?.k==="soporte"&&!$("#recordList").hidden){
+      const row=supportListRow(S.selected.id);
+      clearSelection();renderSupportSelection(null);
+      const target=row||$("#q");
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"nearest"});
+      return;
+    }
     const readingClass=$("#recordList").hidden;
     const classId=readingClass ? uid(r?.id) : "";
     clearSelection();
@@ -2091,7 +2227,10 @@ async function act(a){
     if(S.writing)return toast("Espera a que termine el guardado.");
     const {error}=await db.auth.signOut();if(error)throw error;return;
   }
-  if(a==="reload"){if(!S.loading&&!S.writing)await load();return}
+  if(a==="reload"){
+    if(!S.loading&&!S.writing)await load(Object.keys(S.errors));
+    return;
+  }
   if(a==="name"){$("#settings").close();return edit("name")}
   if(a==="studyplan")return edit("plan");
   if(a==="onedrive")return edit("onedrive");
@@ -2128,6 +2267,7 @@ async function act(a){
   if(a==="import"){$("#settings").close();return $("#importFile").click()}
   if(a==="delsubject"){
     const m=find("materia",S.group);if(!m||S.writing)return;
+    if(["materia","clase","tarea"].some(k=>S.pending.has(k)))return toast("Espera a que carguen las materias y sus registros.");
     const c=S.data.clase.filter(x=>uid(x.materia_id)===uid(m.id)).length,
       t=S.data.tarea.filter(x=>uid(x.materia_id)===uid(m.id)).length;
     if(!confirm(`¿Borrar «${m.nombre}» junto con ${c} clases y ${t} actividades? Esta acción no se puede deshacer.`))return;
@@ -2152,7 +2292,16 @@ async function act(a){
   if(a==="fromclass"||a==="evalfromclass")return edit("tarea",null,{
     materia_id:r.materia_id,clase_id:r.id,tipo:a==="fromclass"?"actividad":"evaluacion"
   });
-  if(a==="resetsteps"){S.steps.delete(uid(r.id));return renderDetail()}
+  if(a==="resetsteps"){
+    const checklist=$("[data-checklist]");
+    if(!checklist)return;
+    S.steps.delete(uid(r.id));
+    const resetFocused=document.activeElement?.dataset.act==="resetsteps";
+    checklist.querySelectorAll("[data-step]").forEach(step=>step.checked=false);
+    updateChecklist(checklist,0);
+    if(resetFocused)checklist.querySelector("[data-step]")?.focus({preventScroll:true});
+    return;
+  }
   if(a==="clearvars"){S.variables.clear();return renderDetail()}
   if(a==="copytpl")return copyTemplate("contenido");
   if(a==="copy"||a==="copyend"){
@@ -2183,7 +2332,7 @@ function recordMenuActions(target){
   const {open:kind,id}=target.dataset;
   const record=find(kind,id);
   if(!record)return [];
-  const actions=[["Abrir",()=>openRecord(kind,id)],["Editar",()=>edit(kind,record)]];
+  const actions=[["Abrir",()=>openRecord(kind,id,true)],["Editar",()=>edit(kind,record)]];
   if(kind==="soporte"||kind==="personal"){
     actions.push([record.fijado?"Desfijar":"Fijar",()=>saveDashboardRecord(kind,record,{fijado:!record.fijado})]);
   }
@@ -2233,8 +2382,9 @@ function openRecordMenu(target, x, y){
   return true;
 }
 function contextMenuTarget(target){
-  if(!S.user||S.loading||S.writing||target.closest('a, input, textarea, select, [contenteditable]'))return null;
-  return target.closest(recordMenuTarget);
+  if(!S.user||S.writing||target.closest('a, input, textarea, select, [contenteditable]'))return null;
+  const row=target.closest(recordMenuTarget);
+  return row&&S.pending.has(row.dataset.open||"mantenimiento")?null:row;
 }
 function openTodayItem(value){
   const [kind,id]=value.split(":");
@@ -2243,7 +2393,7 @@ function openTodayItem(value){
   const view=kind==="tarea"?record?.tipo:kind==="mantenimiento"||kind==="moto"?"mantenimiento":
     kind==="soporte"&&id?"fijadas":undefined;
   switchSpace(space,view);
-  if(record)openRecord(kind,id);
+  if(record)openRecord(kind,id,kind==="soporte");
   else focusDetail();
 }
 document.addEventListener("contextmenu",e=>{
@@ -2325,16 +2475,17 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.open){
-    if($("#palette").open){
+    const fromPalette=$("#palette").open;
+    if(fromPalette){
       $("#palette").close();resetFilters();
       S.view=(d.open==="soporte"||d.open==="personal")?"all":d.open==="clase"?"clase":
         d.open==="materia"?"resumen":d.open==="mantenimiento"?"mantenimiento":find("tarea",d.id)?.tipo||"actividad";
     }
-    openRecord(d.open,d.id);
+    openRecord(d.open,d.id,!fromPalette&&!!b.closest("#items"));
   }
 });
-$("#q").oninput=e=>{S.q=e.target.value;renderList()};
-$("#chipSel").onchange=e=>{S.chip=e.target.value;renderList()};
+$("#q").oninput=e=>{S.q=e.target.value;renderListRows()};
+$("#chipSel").onchange=e=>{S.chip=e.target.value;renderListRows()};
 $("#pq").oninput=renderResults;
 $("#importFile").onchange=e=>{
   const f=e.target.files[0];e.target.value="";
@@ -2391,8 +2542,8 @@ $("#detail").addEventListener("change",e=>{
   }
   if(e.target.hasAttribute("data-step")){
     const id=uid(r.id),i=Number(e.target.dataset.step),set=S.steps.get(id)||new Set();
-    e.target.checked?set.add(i):set.delete(i);S.steps.set(id,set);renderDetail();
-    document.querySelector(`[data-step="${i}"]`)?.focus();
+    e.target.checked?set.add(i):set.delete(i);S.steps.set(id,set);
+    updateChecklist(e.target.closest("[data-checklist]"),set.size);
   }
   if(e.target.hasAttribute("data-pstep")){
     e.target.disabled=true;
@@ -2418,7 +2569,7 @@ document.addEventListener("keydown",e=>{
     const l=entries();if(!l.length)return;
     const i=l.findIndex(([k,r])=>k===S.selected?.k&&uid(r.id)===uid(S.selected?.id));
     const j=i<0?(key==="arrowdown"?0:l.length-1):Math.max(0,Math.min(l.length-1,i+(key==="arrowdown"?1:-1)));
-    e.preventDefault();openRecord(l[j][0],l[j][1].id);$("#items .active")?.scrollIntoView({block:"nearest"});return;
+    e.preventDefault();openRecord(l[j][0],l[j][1].id,true);$("#items .active")?.scrollIntoView({block:"nearest"});return;
   }
   const a={n:"new",e:"edit",p:"pin",delete:"delete",c:e.shiftKey?"copyend":"copy"}[key];
   if(key==="c"&&S.selected?.k==="soporte"&&current()?.tipo==="proceso")return;
