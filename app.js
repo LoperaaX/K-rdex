@@ -123,7 +123,8 @@ function focusDetail(){
 }
 function matches(k,r,q){
   const note=k==="soporte"&&r.tipo==="nota"?learningContent(r.contenido):null;
-  const h=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,note?.steps,r.descripcion,plain(r.resumen),r.cierre,
+  const cierre=k==="soporte"&&r.tipo==="proceso"?null:r.cierre;
+  const h=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,note?.steps,r.descripcion,plain(r.resumen),cierre,
     r.categoria,r.aplicacion,r.modulo,r.estado,r.tipo,r.fecha,
     k==="mantenimiento"&&r.km!=null?[r.km,formatKm(r.km)].join(" "):"",
     k!=="soporte"&&k!=="personal"&&k!=="mantenimiento"?subject(r.materia_id):""].filter(Boolean).join(" "));
@@ -386,7 +387,8 @@ function formatted(t){
 }
 
 function templateBox(r, linked = false){
-  const vars = variableNames((r.contenido || "") + "\n" + (r.cierre || ""));
+  const cierre = linked ? "" : r.cierre;
+  const vars = variableNames((r.contenido || "") + "\n" + (cierre || ""));
   return `
     ${linked ? `<div><p class="eyebrow">Plantilla vinculada</p><h3>${esc(r.titulo)}</h3></div>` :
       r.descripcion ? `<p class="doc text-zinc-300">${esc(r.descripcion)}</p>` : ""}
@@ -403,10 +405,9 @@ function templateBox(r, linked = false){
       <div class="doc mono" data-preview="contenido">${formatted(r.contenido)}</div>
       ${linked ? action("copytpl", "Copiar plantilla", "btn primary") : ""}
     </section>
-    ${r.cierre ? `<section class="glass-box p-5 space-y-2">
+    ${cierre ? `<section class="glass-box p-5 space-y-2">
       <p class="eyebrow">Cierre del ticket</p>
-      <div class="doc mono" data-preview="cierre">${formatted(r.cierre)}</div>
-      ${linked ? action("copytplend", "Copiar cierre de plantilla") : ""}
+      <div class="doc mono" data-preview="cierre">${formatted(cierre)}</div>
     </section>` : ""}`;
 }
 function activeTemplate(){
@@ -486,7 +487,7 @@ function supportDetail(r){
   }else{
     html+=`<div class="box doc">${prose(r.contenido)||"Sin notas."}</div>`;
   }
-  if(r.cierre)html+=`<div class="box"><p class="eyebrow">Cierre del ticket</p>
+  if(r.tipo!=="proceso"&&r.cierre)html+=`<div class="box"><p class="eyebrow">Cierre del ticket</p>
     <div class="doc mono">${esc(r.cierre)}</div></div>`;
   return html;
 }
@@ -1249,9 +1250,9 @@ function supportHome(){
                     <span class="block text-[11px] text-zinc-400">${esc(item.aplicacion)}</span>
                     <b class="block text-xs font-semibold text-white truncate hover:underline">${esc(item.titulo)}</b>
                   </button>
-                  <button data-copy-support="${esc(item.id)}" class="pill-btn text-[11px] py-1 px-2.5 shrink-0" title="Copiar contenido">
+                  ${item.tipo !== "proceso" ? `<button data-copy-support="${esc(item.id)}" class="pill-btn text-[11px] py-1 px-2.5 shrink-0" title="Copiar contenido">
                     Copiar
-                  </button>
+                  </button>` : ""}
                 </div>
               `).join("") : `<p class="text-xs text-zinc-400">Aún no hay entradas fijadas.</p>`}
             </div>
@@ -1261,7 +1262,7 @@ function supportHome(){
 
       <div class="glass-box p-4">
         <p class="text-[11px] uppercase tracking-wider font-semibold text-zinc-400 mb-1">Atajos</p>
-        <p class="text-xs text-zinc-400">Ctrl / ⌘ K: buscar · N: nueva · /: filtrar · C: copiar · Shift C: copiar cierre · P: fijar</p>
+        <p class="text-xs text-zinc-400">Ctrl / ⌘ K: buscar · N: nueva · /: filtrar · C: copiar plantilla o aprendizaje · Shift C: copiar cierre de plantilla · P: fijar</p>
       </div>
     </div>
   `;
@@ -1370,6 +1371,7 @@ function renderDetail(){
       [k === "clase" ? "Clase" : r.tipo === "evaluacion" ? "Evaluación" : "Actividad",
         subject(r.materia_id), dateText(r.fecha), r.modulo];
     const pin = k === "soporte" || k === "personal";
+    const process = k === "soporte" && r.tipo === "proceso";
     const copyLabel = k === "personal" ? "Copiar notas (C)" :
       r.tipo === "plantilla" ? "Copiar plantilla (C)" :
       k === "soporte" && r.tipo === "nota" && learningContent(r.contenido).commands ?
@@ -1382,8 +1384,8 @@ function renderDetail(){
       <h1 class="font-serif-editorial text-4xl sm:text-5xl text-white leading-tight">${esc(titleOf(r))}</h1>
       <div class="actions">
         ${pin ? action("pin", r.fijado ? "◆ Desfijar (P)" : "Fijar (P)", "pill-btn text-xs") : ""}
-        ${pin && r.contenido ? action("copy", copyLabel, "pill-btn pill-primary text-xs") : ""}
-        ${k === "soporte" && r.tipo !== "nota" && r.cierre ? action("copyend", "Copiar cierre (Shift+C)", "pill-btn text-xs") : ""}
+        ${pin && !process && r.contenido ? action("copy", copyLabel, "pill-btn pill-primary text-xs") : ""}
+        ${k === "soporte" && r.tipo === "plantilla" && r.cierre ? action("copyend", "Copiar cierre (Shift+C)", "pill-btn text-xs") : ""}
         ${action("edit", r.programado?"Editar programación":"Editar")}${action("delete", "Borrar", "btn danger")}
       </div>
       ${k === "mantenimiento" ? maintenanceDetail(r) : k === "personal" ? personalDetail(r) : k === "soporte" ? supportDetail(r) : academicDetail(k,r)}
@@ -1757,7 +1759,7 @@ function syncFields(chosen){
     const proc=el.tipo.value==="proceso";
     const note=el.tipo.value==="nota";
     for(const [id,visible] of [["supportContext",proc||note],["procFields",proc],["learningFields",note],
-      ["ticketFields",!note]]){
+      ["ticketFields",!proc&&!note]]){
       const group=$("#"+id);
       group.hidden=!visible;
       group.querySelectorAll("input,textarea,select").forEach(field=>field.disabled=!visible);
@@ -1823,7 +1825,7 @@ function values(){
     const convertingNote=S.edit.id!=null&&find(k,S.edit.id)?.tipo==="nota";
     const content=convertingNote?
       [commands,d.contenido,form.elements.pasos.value].filter(value=>value.trim()).join("\n\n"):d.contenido;
-    return {...fields,cierre:d.cierre||null,contenido:content};
+    return {...fields,contenido:content,...(d.tipo==="plantilla"?{cierre:d.cierre||null}:{})};
   }
   if(k==="personal"){
     const orig=S.edit.id?find("personal",S.edit.id):null;
@@ -2152,8 +2154,9 @@ async function act(a){
   });
   if(a==="resetsteps"){S.steps.delete(uid(r.id));return renderDetail()}
   if(a==="clearvars"){S.variables.clear();return renderDetail()}
-  if(a==="copytpl"||a==="copytplend")return copyTemplate(a==="copytpl"?"contenido":"cierre");
+  if(a==="copytpl")return copyTemplate("contenido");
   if(a==="copy"||a==="copyend"){
+    if(S.selected.k==="soporte"&&r.tipo==="proceso")return;
     if(r.tipo==="plantilla")return copyTemplate(a==="copy"?"contenido":"cierre");
     if(a==="copyend"&&S.selected.k==="soporte"&&r.tipo==="nota")return;
     const text=a==="copyend"?r.cierre:supportCopyText(r)||plain(r.resumen)||r.descripcion;
@@ -2184,7 +2187,8 @@ function recordMenuActions(target){
   if(kind==="soporte"||kind==="personal"){
     actions.push([record.fijado?"Desfijar":"Fijar",()=>saveDashboardRecord(kind,record,{fijado:!record.fijado})]);
   }
-  if(["soporte","personal","mantenimiento"].includes(kind)&&record.tipo!=="plantilla"){
+  if(["soporte","personal","mantenimiento"].includes(kind)&&record.tipo!=="plantilla"&&
+    !(kind==="soporte"&&record.tipo==="proceso")){
     const content=supportCopyText(record);
     if(content)actions.push(["Copiar contenido",async()=>{
       await copyText(content);
@@ -2286,6 +2290,7 @@ document.addEventListener("click",e=>{
   if(d.compra){toggleCompra(d.compra);return}
   if(d.copySupport){
     const record = find("soporte", d.copySupport);
+    if(record?.tipo==="proceso")return;
     const text=record?supportCopyText(record):"";
     if (!text) return toast("No hay texto que copiar.");
     copyText(text).then(() => toast("Copiado al portapapeles."))
@@ -2416,6 +2421,7 @@ document.addEventListener("keydown",e=>{
     e.preventDefault();openRecord(l[j][0],l[j][1].id);$("#items .active")?.scrollIntoView({block:"nearest"});return;
   }
   const a={n:"new",e:"edit",p:"pin",delete:"delete",c:e.shiftKey?"copyend":"copy"}[key];
+  if(key==="c"&&S.selected?.k==="soporte"&&current()?.tipo==="proceso")return;
   if(a){e.preventDefault();run(a)}
 });
 
