@@ -83,16 +83,25 @@ function toast(msg){
 function errorMessage(e){return e?.message || "No se pudo completar la operación."}
 const sysLight=matchMedia("(prefers-color-scheme: light)");
 const themePref=()=>{const v=local.get("tema","dark");return v==="light"||v==="auto"?v:"dark"};
-function setTheme(pref){
-  if(pref!=="light"&&pref!=="dark")pref="auto";
-  local.set("tema",pref);
-  const t=pref==="auto"?(sysLight.matches?"light":"dark"):pref;
-  root.dataset.theme=t;
-  $('meta[name="theme-color"]').content=t==="dark"?"#0c0c0f":"#f6f5f2";
-  document.querySelectorAll("[data-theme-opt]").forEach(b=>
-    b.setAttribute("aria-pressed",b.dataset.themeOpt===pref));
+function applyTheme(){
+  const pref=themePref();
+  const classEditor=S.edit?.k==="clase"&&$("#editor").open;
+  const university=S.user&&(classEditor||(isUni()&&!isTodayView()));
+  const light=university||pref==="light"||(pref==="auto"&&sysLight.matches);
+  const mode=light?"light":"dark", meta=$('meta[name="theme-color"]');
+  if(root.dataset.theme!==mode)root.dataset.theme=mode;
+  const chromeColor=light?"#f6f5f2":"#0c0c0f";
+  if(meta.content!==chromeColor)meta.content=chromeColor;
+  for(const button of document.querySelectorAll("[data-theme-opt]")){
+    const pressed=String(button.dataset.themeOpt===pref);
+    if(button.getAttribute("aria-pressed")!==pressed)button.setAttribute("aria-pressed",pressed);
+  }
 }
-sysLight.addEventListener?.("change",()=>{if(themePref()==="auto")setTheme("auto")});
+function setTheme(pref){
+  local.set("tema",pref==="light"||pref==="dark"?pref:"auto");
+  applyTheme();
+}
+sysLight.addEventListener?.("change",applyTheme);
 function clearSelection(){
   S.selected=null; S.variables.clear();
 }
@@ -264,7 +273,7 @@ function session(user){
     for(const d of document.querySelectorAll("dialog[open]"))d.close();
     $("#shell").hidden=true; $("#auth").hidden=false; $("#boot").hidden=true;
     $("#password").value=""; $("#detail").replaceChildren(); $("#items").replaceChildren();
-    $("#formFields").replaceChildren(); $("#results").replaceChildren(); return;
+    $("#formFields").replaceChildren(); $("#results").replaceChildren(); applyTheme(); return;
   }
   if(S.user?.id===user.id){S.user=user;render();return}
   S.semOpen=null;
@@ -442,6 +451,7 @@ function loadAlert(){
 function render(){
   closeRecordMenu();
   if(!S.user)return;
+  applyTheme();
   renderSide();
   if(!isTodayView())renderList();
   renderDetail();
@@ -864,8 +874,13 @@ function uniHome() {
 function academicDetail(k,r){
   if(k==="clase"){
     const related=S.data.tarea.filter(a=>uid(a.clase_id)===uid(r.id));
-    return `<div class="box"><p class="eyebrow">Resumen de clase</p>${noteView(r.resumen)}
-      ${extLink(r.archivo_url,"Abrir apunte en OneDrive")}</div>
+    return `<section class="class-notebook" aria-labelledby="class-notes-heading">
+      <header class="class-notebook-header">
+        <h2 id="class-notes-heading">Notas de clase</h2>
+        ${extLink(r.archivo_url,"Abrir apunte en OneDrive")}
+      </header>
+      <div class="class-note-paper">${noteView(r.resumen)}</div>
+      </section>
       <div class="box"><p class="eyebrow">Actividades de esta clase</p>${scopedTasksList(related)}
       <div class="actions">${action("fromclass","Añadir actividad")}${action("evalfromclass","Añadir evaluación")}</div></div>`;
   }
@@ -1630,7 +1645,7 @@ function cleanHtml(html){
 const plain=s=>!s?"":String(s).startsWith(RT)?
   new DOMParser().parseFromString(cleanHtml(s.slice(RT.length)),"text/html").body.textContent.replace(/\s+/g," ").trim():s;
 function noteView(s){
-  if(!s)return `<div class="doc">Sin resumen.</div>`;
+  if(!s)return `<p class="muted">Aún no hay notas para esta clase.</p>`;
   return String(s).startsWith(RT)?`<div class="rt">${cleanHtml(s.slice(RT.length))}</div>`:`<div class="doc">${prose(s)}</div>`;
 }
 function rtValue(){
@@ -1663,7 +1678,7 @@ function rtField(v){
     opts.map(([a,b])=>`<option value="${esc(a)}">${esc(b)}</option>`).join("")}</select>`;
   const btn=(c,label,tip)=>`<button type="button" class="rtb" data-cmd="${c}" title="${tip}" aria-label="${tip}">${label}</button>`;
   const group=(name,controls)=>`<div class="rtgroup" role="group" aria-label="${name}">${controls}</div>`;
-  return `<div class="stack"><span class="lbl">Notas de la clase</span><div class="rtbox">
+  return `<div class="stack"><span id="rtLabel" class="lbl">Notas de la clase</span><div class="class-notebook">
     <div class="rtbar" role="group" aria-label="Formato del texto">
       ${group("Historial",btn("undo","↶","Deshacer") + btn("redo","↷","Rehacer"))}
       ${group("Tipografía",
@@ -1675,7 +1690,7 @@ function rtField(v){
         btn("underline","<u>S</u>","Subrayado (Ctrl+U)") + btn("strikeThrough","<s>ab</s>","Tachado") +
         btn("subscript","x<sub>2</sub>","Subíndice") + btn("superscript","x<sup>2</sup>","Superíndice"))}
       ${group("Color",
-        sel("color","Color",[["#c58b2a","Dorado"],["#2f9e6e","Verde"],["#3b82f6","Azul"],["#e5484d","Rojo"],["#8b5cf6","Morado"],["#db6d29","Naranja"],["#e35ca3","Rosa"],["#8b8b97","Gris"]]) +
+        sel("color","Color",[["#a3213d","Rojo"],["#252830","Tinta oscura"],["#c58b2a","Dorado"],["#2f9e6e","Verde"],["#3b82f6","Azul"],["#8b5cf6","Morado"],["#db6d29","Naranja"],["#e35ca3","Rosa"],["#8b8b97","Gris"]]) +
         sel("hilite","Resaltar",[["rgba(250,204,21,.4)","Amarillo"],["rgba(74,222,128,.35)","Verde"],["rgba(96,165,250,.35)","Azul"],["rgba(244,114,182,.35)","Rosa"],["transparent","Quitar resaltado"]]))}
       ${group("Párrafo",
         sel("align","Alinear",[["left","Izquierda"],["center","Centrar"],["right","Derecha"],["justify","Justificar"]]) +
@@ -1685,7 +1700,8 @@ function rtField(v){
         btn("link","Enlace","Insertar enlace") + btn("insertHorizontalRule","—","Línea separadora") +
         btn("removeFormat","Aa ✕","Quitar formato"))}
     </div>
-    <div id="rtEd" class="rt" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Notas de la clase">${html}</div>
+    <div id="rtEd" class="rt class-note-paper" contenteditable="true" role="textbox" aria-multiline="true"
+      aria-labelledby="rtLabel" data-placeholder="Escribe tus notas…">${html}</div>
     </div></div><input type="hidden" name="resumen">`;
 }
 function rememberNoteSelection(){
@@ -1863,7 +1879,7 @@ function edit(k,r=null,preset={}){
   syncFields(r?.clase_id||preset.clase_id||"");
   $("#editor").showModal();
   rtSel=null;
-  if(k==="clase"){document.execCommand("defaultParagraphSeparator",false,"p");rtInit=rtValue()}
+  if(k==="clase"){applyTheme();document.execCommand("defaultParagraphSeparator",false,"p");rtInit=rtValue()}
   (form.querySelector('[name="titulo"],[name="nombre"]')||form.querySelector("input"))?.focus();
 }
 function syncFields(chosen){
@@ -2220,7 +2236,7 @@ async function act(a){
   }
   if(a==="cancel"){if(!S.writing&&discardOk())$("#editor").close();return}
   if(a==="palclose")return $("#palette").close();
-  if(a==="theme")return setTheme(root.dataset.theme==="dark"?"light":"dark");
+  if(a==="theme")return setTheme(themePref()==="dark"?"light":"dark");
   if(a==="export"){$("#settings").close();return exportData()}
   if(a==="search")return palette();
   if(a==="logout"){$("#settings").close();
@@ -2551,6 +2567,7 @@ $("#detail").addEventListener("change",e=>{
   }
 });
 $("#editor").addEventListener("cancel",e=>{if(S.writing||!discardOk())e.preventDefault()});
+$("#editor").addEventListener("close",applyTheme);
 form.onkeydown=e=>{
   if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();form.requestSubmit()}
 };
@@ -2593,7 +2610,7 @@ $("#recForm").onsubmit=async e=>{
 };
 
 // ───────────── Inicio ─────────────
-setTheme(themePref());
+applyTheme();
 if(db){
   db.auth.onAuthStateChange((ev,s)=>{setTimeout(()=>{session(s?.user||null);if(ev==="PASSWORD_RECOVERY")$("#recover").showModal()},0)});
 }else{

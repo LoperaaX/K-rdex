@@ -143,9 +143,36 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
 #saveTop {min-height:40px}
 #editor.wide .modalhead {background:var(--bg)}
 .lbl {font-size:12px;color:var(--muted);font-weight:600}
-.rtbox {border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.class-notebook {
+  --note-ink:#a3213d;
+  --note-margin:#edd1d8;
+  min-width:0;
+  border:1px solid #e0d8d4;
+  border-radius:14px;
+  background:#faf7f4;
+}
+.class-notebook-header {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:14px 20px;
+  border-bottom:1px solid #e9e1dc;
+}
+.class-notebook-header h2 {font-size:24px}
+.class-note-paper {
+  --gutter:clamp(12px, 3vw, 28px);
+  min-height:13rem;
+  padding:22px 24px 30px calc(var(--gutter) + 18px);
+  border-radius:0 0 13px 13px;
+  color:var(--note-ink);
+  background:linear-gradient(to right, transparent var(--gutter), var(--note-margin) var(--gutter),
+    var(--note-margin) calc(var(--gutter) + 1px), transparent calc(var(--gutter) + 1px)), #fffefa;
+  font-size:15px;
+}
 .rtbar {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;border-bottom:1px solid var(--line);
-  background:var(--bg);border-radius:12px 12px 0 0;position:sticky;top:74px;z-index:1}
+  background:#faf7f4;border-radius:13px 13px 0 0;position:sticky;top:74px;z-index:1}
 .rtgroup {display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%;
   padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .rtbar select {width:auto;max-width:100%;min-height:34px;padding:5px 7px;font-size:12px}
@@ -153,7 +180,9 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
   color:var(--text);text-align:center;font-size:13px}
 .rtb:hover {border-color:var(--accent);color:var(--accent)}
 .rt {line-height:1.7;overflow-wrap:anywhere}
-#rtEd {min-height:52vh;padding:22px 26px;outline:none;scroll-margin-top:190px}
+#rtEd {min-height:52vh;outline:none;scroll-margin-top:190px;caret-color:currentColor}
+#rtEd:focus-visible {box-shadow:inset 0 0 0 2px var(--note-margin)}
+#rtEd:empty::before {content:attr(data-placeholder);color:var(--muted);pointer-events:none}
 .rt p {margin:0 0 .7em}
 .rt h1 {font:400 34px/1.15 var(--serif);margin:.7em 0 .3em}
 .rt h2 {font:400 27px/1.2 var(--serif);margin:.7em 0 .3em}
@@ -169,7 +198,8 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
 .rt hr {border:0;border-top:1px solid var(--line);margin:1.2em 0}
 @media(max-width:600px){
   .rtbar {position:static}
-  #rtEd {padding:16px;scroll-margin-top:80px}
+  .class-note-paper {padding-block:17px 24px;padding-inline-end:16px}
+  #rtEd {scroll-margin-top:80px}
 }
 dialog {width:min(610px,94vw);max-height:90dvh;overflow:auto;color:var(--text);
   background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow)}
