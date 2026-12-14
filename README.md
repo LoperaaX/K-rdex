@@ -15,6 +15,8 @@ La rama `main` se despliega en [Vercel](https://mikardex.vercel.app/).
 
 Antes de desplegar los horarios de Universidad, ejecuta `horarios.sql` en el SQL Editor del proyecto de Supabase. Los bloques semanales se guardan por materia y aparecen en el calendario entre las fechas de inicio y fin del período.
 
+Para habilitar la creación de secciones y páginas de Universidad, ejecuta `cuadernos.sql` en el SQL Editor del mismo proyecto. Cada materia tiene un cuaderno. Los apuntes existentes aparecen en **Apuntes de clase** y se pueden consultar, editar o copiar a una sección. Cada página nueva admite títulos, fuentes, listas y colores del editor de notas.
+
 Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql`, `mantenimiento-kilometraje.sql`, `mantenimiento-seguimiento.sql` y `mantenimiento-programado.sql` en ese orden en el SQL Editor de Supabase. El panel fijo comparte el odómetro del garaje y muestra los plazos de aceite y filtro de aire. Cada cambio del panel requiere el kilometraje del servicio y su intervalo. Al guardar un cambio programado como realizado, el intervalo comienza en el kilometraje real que se registre.
 
 Ejecuta después `moto-bitacora.sql` para guardar la última lectura del odómetro de cada día, en hora de Colombia, y habilitar los datos de repuestos y las fotos privadas de facturas.
@@ -48,11 +50,11 @@ La interfaz se sirve como archivos estáticos. Si cambias las clases de Tailwind
 
 Abre Configuración desde tu perfil y elige **Exportar** en **Respaldo de datos**.
 La copia JSON incluye Soporte, Universidad y Personal, con el kilometraje, la
-bitácora, el historial de mantenimiento y la lista de compras. Los documentos
+bitácora, el historial de mantenimiento, la lista de compras y los cuadernos de Universidad. Los documentos
 de OneDrive y Drive se respaldan mediante sus enlaces. Las fotos de facturas
 se conservan en el almacenamiento privado y la copia JSON guarda sus referencias
 para restaurarlas en la misma cuenta.
 
-**Importar** acepta copias de las versiones 2, 3 y 4. Actualiza los registros que
+**Importar** acepta copias de las versiones 2, 3, 4 y 5. Actualiza los registros que
 coinciden con la copia y conserva los demás. Si el respaldo contiene el estado de
 la moto, actualiza el registro de la moto actual.

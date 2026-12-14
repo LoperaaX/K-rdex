@@ -179,6 +179,31 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
 .rtb {min-width:34px;min-height:34px;padding:4px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);
   color:var(--text);text-align:center;font-size:13px}
 .rtb:hover {border-color:var(--accent);color:var(--accent)}
+.rt-picker {position:relative;font-size:12px}
+.rt-picker summary {
+  display:flex;align-items:center;gap:10px;min-height:34px;padding:5px 8px;
+  cursor:pointer;list-style:none;border:1px solid var(--line);border-radius:8px;background:var(--bg)
+}
+.rt-picker summary::-webkit-details-marker {display:none}
+.rt-picker summary::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);margin-top:-3px}
+.rt-picker[open] summary {border-color:var(--accent)}
+.rt-picker-options {
+  position:absolute;z-index:2;inset-inline-start:0;top:calc(100% + 5px);
+  display:grid;min-width:11rem;max-height:min(23rem,48dvh);overflow:auto;
+  padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:var(--shadow)
+}
+.rt-preview-option {
+  width:100%;min-height:34px;padding:4px 8px;border-radius:6px;
+  color:var(--text);line-height:1.2;white-space:nowrap
+}
+.rt-preview-option:is(:hover,:focus-visible) {background:var(--accent-soft);outline-offset:-2px}
+.rt-preview-option.font {font-size:16px}
+.rt-preview-option.paragraph {font-size:14px}
+.rt-preview-option.heading-one {font:400 29px/1.15 var(--serif)}
+.rt-preview-option.heading-two {font:400 23px/1.15 var(--serif)}
+.rt-preview-option.heading-three {font-size:17px;font-weight:700}
+.rt-preview-option.quote {font-style:italic}
+.rt-preview-option.code {font-family:ui-monospace,Consolas,monospace}
 .rt {line-height:1.7;overflow-wrap:anywhere}
 #rtEd {min-height:52vh;outline:none;scroll-margin-top:190px;caret-color:currentColor}
 #rtEd:focus-visible {box-shadow:inset 0 0 0 2px var(--note-margin)}
@@ -198,8 +223,40 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
 .rt hr {border:0;border-top:1px solid var(--line);margin:1.2em 0}
 @media(max-width:600px){
   .rtbar {position:static}
+  .rt-picker-options {position:static;min-width:0;max-height:44dvh;margin-top:4px;box-shadow:none}
   .class-note-paper {padding-block:17px 24px;padding-inline-end:16px}
   #rtEd {scroll-margin-top:80px}
+}
+.book-view {display:grid;gap:18px;max-width:86rem;margin-inline:auto;min-width:0}
+.book-top {display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.book-top h1 {font-size:clamp(2rem,4vw,3.2rem);overflow-wrap:anywhere}
+.book-back {margin-bottom:9px}
+.book-library {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:12px}
+.book-workspace {display:grid;grid-template-columns:minmax(8rem,.7fr) minmax(9rem,1fr) minmax(0,3fr);gap:12px;align-items:start}
+.book-index {min-width:0;border:1px solid var(--line);border-radius:13px;padding:9px;background:var(--panel)}
+.book-index header {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
+.book-index h2 {font:600 13px/1.3 var(--sans)}
+.book-index .btn {font-size:12px;min-height:32px;padding-inline:9px}
+.book-index nav:not(:empty) {display:grid;gap:4px;max-height:55dvh;overflow:auto;padding:1px}
+.book-index .muted {font-size:13px;padding:4px 5px}
+.book-index-actions {margin-top:8px}
+.book-index-actions .danger {margin-inline-start:0}
+.book-choice {
+  display:grid;gap:2px;width:100%;min-height:38px;align-content:center;
+  border:1px solid transparent;border-radius:8px;padding:7px 9px;
+  color:var(--text);text-align:start;overflow-wrap:anywhere
+}
+.book-choice[aria-current="true"] {border-color:var(--accent-border);background:var(--accent-soft);font-weight:600}
+.book-choice:hover {background:var(--accent-soft)}
+.book-choice small {font-size:11px;font-weight:400}
+.book-library .book-choice {min-height:70px;padding:12px;background:var(--card);border-color:var(--line)}
+.book-library .book-choice:hover {border-color:var(--accent-border);background:var(--accent-soft)}
+.book-sheet .class-note-paper {min-height:19rem}
+.book-sheet h2 {overflow-wrap:anywhere}
+@media(max-width:1023px){
+  .book-workspace {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .book-sheet {grid-column:1/-1}
+  .book-index nav:not(:empty) {max-height:26dvh}
 }
 dialog {width:min(610px,94vw);max-height:90dvh;overflow:auto;color:var(--text);
   background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow)}

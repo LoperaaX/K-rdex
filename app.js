@@ -10,12 +10,14 @@ const root = document.documentElement;
 const table = {
   soporte:"entradas", materia:"kx_materias",
   clase:"kx_clases", tarea:"kx_actividades", personal:"kx_personal",
+  seccion:"kx_cuaderno_secciones", pagina:"kx_cuaderno_paginas",
   moto:"kx_moto_estado", mantenimiento:"kx_moto_mantenimientos", rodaje:"kx_moto_rodaje", compras:"kx_compras_rapidas"
 };
+const notebookTables=["seccion","pagina"];
 const types = {plantilla:"Plantillas", proceso:"Procesos", nota:"Aprendizajes"};
 const singular = {plantilla:"Plantilla", proceso:"Proceso", nota:"Aprendizaje"};
 const states = {pendiente:"Pendiente", en_proceso:"En progreso", completada:"Completada"};
-const uniViews = {resumen:"Resumen", clase:"Clases", actividad:"Actividades", evaluacion:"Evaluaciones", calendario:"Calendario"};
+const uniViews = {resumen:"Resumen", cuaderno:"Cuadernos", clase:"Clases", actividad:"Actividades", evaluacion:"Evaluaciones", calendario:"Calendario"};
 const personalViews = {all:"Todo", fijadas:"Fijadas", mantenimiento:"Mi moto"};
 const serviceIntervals = {dias:["día","días"], semanas:["semana","semanas"], meses:["mes","meses"]};
 const recurringServices = {
@@ -34,6 +36,7 @@ const S = {
   user:null, data:emptyData(), space:"soporte", view:"all", semOpen:null,
   group:"", chip:"", q:"", selected:null, variables:new Map(), steps:new Map(),
   month:new Date(), day:"", edit:null, pending:new Set(), writing:false, errors:{}, epoch:0,
+  bookSection:"", bookPage:"", missingNotebookTables:new Set(),
   get loading(){return this.pending.size>0}
 };
 
@@ -47,6 +50,8 @@ const isUni = () => S.space==="uni";
 const isPersonal = () => S.space==="personal";
 const isMotoView = () => isPersonal()&&S.view==="mantenimiento";
 const isTodayView = () => S.view==="hoy";
+const isNotebookView = () => isUni()&&S.view==="cuaderno";
+const hasNoteEditor = kind => kind==="clase"||kind==="pagina";
 const subject = id => find("materia",id)?.nombre || "Materia";
 const unique = a => [...new Set(a.filter(Boolean))].sort((x,y)=>x.localeCompare(y,"es"));
 const displayName = () => S.user?.user_metadata?.nombre || S.user?.email?.split("@")[0] || "Mi cuenta";
@@ -85,8 +90,8 @@ const sysLight=matchMedia("(prefers-color-scheme: light)");
 const themePref=()=>{const v=local.get("tema","dark");return v==="light"||v==="auto"?v:"dark"};
 function applyTheme(){
   const pref=themePref();
-  const classEditor=S.edit?.k==="clase"&&$("#editor").open;
-  const university=S.user&&(classEditor||(isUni()&&!isTodayView()));
+  const noteEditor=hasNoteEditor(S.edit?.k)&&$("#editor").open;
+  const university=S.user&&(noteEditor||(isUni()&&!isTodayView()));
   const light=university||pref==="light"||(pref==="auto"&&sysLight.matches);
   const mode=light?"light":"dark", meta=$('meta[name="theme-color"]');
   if(root.dataset.theme!==mode)root.dataset.theme=mode;
@@ -107,6 +112,7 @@ function clearSelection(){
 }
 function resetFilters(){
   clearSelection(); S.group=""; S.chip=""; S.q=""; S.day=""; $("#q").value="";
+  S.bookSection=""; S.bookPage="";
 }
 function switchSpace(space,view){
   resetFilters(); S.space=space==="uni"?"uni":space==="personal"?"personal":"soporte";
@@ -131,8 +137,14 @@ function renderSupportSelection(row){
   renderDetail();
 }
 function openRecord(k,id,fromList=false){
-  if(!find(k,id))return;
-  if(k==="materia"){S.group=id;openSemFor(id);changeView("resumen");return}
+  const record=find(k,id);
+  if(!record)return;
+  if(k==="materia")return openNotebook(id);
+  if(k==="pagina"){
+    const section=find("seccion",record.seccion_id);
+    if(section)openNotebook(section.materia_id,section.id,record.id);
+    return;
+  }
   clearSelection(); S.selected={k,id};
   const row=fromList&&k==="soporte"?supportListRow(id):null;
   if(row)renderSupportSelection(row);else render();
@@ -147,16 +159,18 @@ function focusDetail(){
 const searchTextByRow=new WeakMap();
 function queryWords(q){return norm(q).trim().split(/\s+/).filter(Boolean)}
 function searchText(k,r){
-  const matters=k==="clase"||k==="tarea"||k==="materia"?S.data.materia:null;
+  const matters=["clase","tarea","materia","pagina"].includes(k)?S.data.materia:null;
+  const sections=k==="pagina"?S.data.seccion:null;
   const cached=searchTextByRow.get(r);
-  if(cached?.kind===k&&cached.matters===matters)return cached.text;
+  if(cached?.kind===k&&cached.matters===matters&&cached.sections===sections)return cached.text;
   const note=k==="soporte"&&r.tipo==="nota"?learningContent(r.contenido):null;
   const cierre=k==="soporte"&&r.tipo==="proceso"?null:r.cierre;
+  const section=sections?find("seccion",r.seccion_id):null;
   const text=norm([titleOf(r),note?note.notes:r.contenido,note?.commands,note?.steps,r.descripcion,plain(r.resumen),cierre,
     r.categoria,r.aplicacion,r.modulo,r.estado,r.tipo,r.fecha,
     k==="mantenimiento"&&r.km!=null?[r.km,formatKm(r.km)].join(" "):"",
-    matters?subject(r.materia_id):""].filter(Boolean).join(" "));
-  searchTextByRow.set(r,{kind:k,matters,text});
+    section?.titulo,matters?subject(section?.materia_id??r.materia_id):""].filter(Boolean).join(" "));
+  searchTextByRow.set(r,{kind:k,matters,sections,text});
   return text;
 }
 function matches(k,r,words){
@@ -241,7 +255,10 @@ async function readAll(k){
 async function load(keys=Object.keys(table)){
   const epoch=++S.epoch;
   S.pending=new Set(keys);
-  for(const k of keys)delete S.errors[k];
+  for(const k of keys){
+    delete S.errors[k];
+    S.missingNotebookTables.delete(k);
+  }
   render();
   await Promise.all(keys.map(async k=>{
     try{
@@ -251,7 +268,11 @@ async function load(keys=Object.keys(table)){
         prepareSearchWhenIdle(k,rows,epoch);
       }
     }
-    catch(e){if(epoch===S.epoch)S.errors[k]=errorMessage(e)}
+    catch(e){
+      if(epoch!==S.epoch)return;
+      if(notebookTables.includes(k)&&["PGRST205","42P01"].includes(e?.code))S.missingNotebookTables.add(k);
+      else S.errors[k]=errorMessage(e);
+    }
     if(epoch!==S.epoch)return;
     S.pending.delete(k);
     if(isTodayView()){
@@ -259,17 +280,16 @@ async function load(keys=Object.keys(table)){
       const sidebarTables=isUni()?["materia","clase","tarea"]:isPersonal()?["personal"]:["soporte"];
       if(sidebarTables.includes(k))renderSide();
     }else if(visibleTables().includes(k))render();
-    if($("#palette").open&&searchTables().includes(k))renderResults();
+    if($("#palette").open&&(searchTables().includes(k)||(isUni()&&k==="seccion")))renderResults();
     if(!S.loading){
-      const retry=$('#detail [data-act="reload"]');
-      if(retry)retry.disabled=false;
+      document.querySelectorAll('#detail :is([data-act="reload"],[data-act="retrybook"])').forEach(button=>button.disabled=false);
     }
   }));
 }
 function session(user){
   if(!user){
     ++S.epoch; S.user=null; S.data=emptyData(); S.errors={}; S.steps.clear();
-    clearSelection(); S.edit=null; S.writing=false; S.pending.clear(); listCache=null;
+    clearSelection(); S.edit=null; S.writing=false; S.pending.clear(); S.missingNotebookTables.clear(); listCache=null;
     for(const d of document.querySelectorAll("dialog[open]"))d.close();
     $("#shell").hidden=true; $("#auth").hidden=false; $("#boot").hidden=true;
     $("#password").value=""; $("#detail").replaceChildren(); $("#items").replaceChildren();
@@ -277,7 +297,7 @@ function session(user){
   }
   if(S.user?.id===user.id){S.user=user;render();return}
   S.semOpen=null;
-  S.user=user; S.data=emptyData(); S.steps.clear(); S.errors={};
+  S.user=user; S.data=emptyData(); S.steps.clear(); S.errors={}; S.missingNotebookTables.clear();
   $("#auth").hidden=true; $("#boot").hidden=true; $("#shell").hidden=false;
   switchSpace(local.get("kx-space-"+user.id,"soporte"),"hoy"); load();
 }
@@ -296,6 +316,7 @@ $("#login").onsubmit=async e=>{
 
 // ───────────── Navegación y lista ─────────────
 const universityIconPaths={
+  cuaderno:"M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4z M20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z",
   resumen:'M3 11l9-8 9 8v9h-6v-6H9v6H3z',
   clase:'M3 5c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z M12 7v14',
   actividad:'M4 20l2-6L17 3l4 4-11 11-6 2z M14 6l4 4',
@@ -353,7 +374,7 @@ function semesterGroupsHtml(){
         <span class="grow">${esc(sem)}</span><small>${items.length}</small>
       </button>
       <div id="${panelId}" class="semlist" ${open?"":"hidden"}>${items.map(m=>
-        navButton("group",m.id,m.nombre,S.group===m.id,S.group===m.id?"×":"",true)).join("")}</div>
+        navButton("group",m.id,m.nombre,S.group===m.id,"",true)).join("")}</div>
     </div>`;
   }).join("");
 }
@@ -383,8 +404,9 @@ function renderSide(){
 function rowHtml(k,r,showTaskType=false){
   const meta=k==="mantenimiento"?maintenanceMeta(r):k==="soporte"?`${r.aplicacion} · ${singular[r.tipo]||"Entrada"}`:
     k==="personal"?(r.categoria||"Personal"):
+    k==="pagina"?`Página · ${subject(find("seccion",r.seccion_id)?.materia_id)}`:
     k==="materia"?"Materia":`${showTaskType&&k==="tarea"?(r.tipo==="evaluacion"?"Evaluación":"Actividad"):subject(r.materia_id)} · ${dateText(r.fecha)}`;
-  const desc=k==="mantenimiento"?r.contenido:k==="soporte"?r.descripcion||supportCopyText(r):k==="personal"?(r.dato_clave||r.contenido):k==="clase"?r.modulo||plain(r.resumen):
+  const desc=k==="mantenimiento"?r.contenido:k==="soporte"?r.descripcion||supportCopyText(r):k==="personal"?(r.dato_clave||r.contenido):k==="pagina"?find("seccion",r.seccion_id)?.titulo:k==="clase"?r.modulo||plain(r.resumen):
     k==="materia"?r.semestre:states[r.estado];
   const selected=S.selected?.k===k&&uid(S.selected.id)===uid(r.id);
   return `<button class="entry-row ${selected?"active":""}" aria-pressed="${selected}" data-open="${k}" data-id="${esc(r.id)}">
@@ -393,6 +415,7 @@ function rowHtml(k,r,showTaskType=false){
 }
 function visibleTables(){
   if(isTodayView())return Object.values(todayCardTables).flat();
+  if(isNotebookView())return ["materia","clase",...notebookTables];
   if(isMotoView())return ["mantenimiento","moto","rodaje"];
   if(isPersonal())return ["personal","moto","compras"];
   if(isUni())return ["materia","clase","tarea"];
@@ -453,7 +476,7 @@ function render(){
   if(!S.user)return;
   applyTheme();
   renderSide();
-  if(!isTodayView())renderList();
+  if(!isTodayView()&&!isNotebookView())renderList();
   renderDetail();
 }
 
@@ -791,6 +814,7 @@ function uniHome() {
       </div>
 
       <div class="uni-command-row flex flex-wrap gap-2">
+        ${matter?'<button data-view="cuaderno" class="pill-btn text-xs">Abrir cuaderno</button>':""}
         <button data-act="newclass" class="pill-btn pill-primary text-xs">Nueva clase</button>
         <button data-act="newtask" class="pill-btn text-xs">Nueva actividad</button>
         <button data-act="neweval" class="pill-btn text-xs">Nueva evaluación</button>
@@ -869,6 +893,96 @@ function uniHome() {
       </div>
     </div>
   `;
+}
+
+// ───────────── Cuadernos por materia ─────────────
+const byNoteTitle=(a,b)=>a.titulo.localeCompare(b.titulo,"es",{numeric:true,sensitivity:"base"});
+function bookSections(matterId=S.group){
+  return S.data.seccion.filter(s=>uid(s.materia_id)===uid(matterId)).sort(byNoteTitle);
+}
+function bookPages(sectionId){
+  return S.data.pagina.filter(p=>uid(p.seccion_id)===uid(sectionId)).sort(byNoteTitle);
+}
+function bookReady(){
+  return notebookTables.every(k=>!S.pending.has(k)&&!S.missingNotebookTables.has(k)&&!S.errors[k]);
+}
+function openNotebook(matterId,sectionId="",pageId=""){
+  if(matterId&&!find("materia",matterId))return;
+  if(!isUni())switchSpace("uni","cuaderno");
+  S.group=uid(matterId);
+  S.bookSection=uid(sectionId); S.bookPage=uid(pageId);
+  openSemFor(S.group); changeView("cuaderno");
+  if(pageId)focusBookPage();else focusDetail();
+}
+function notebookSelection(sections=bookSections(),classes=classesByDate()){
+  const section=sections.find(s=>uid(s.id)===S.bookSection)||sections[0];
+  const archive=!!classes.length&&(S.bookSection==="clases"||!section);
+  const pages=archive?classes:section?bookPages(section.id):[];
+  return {section:archive?null:section,pages,archive,page:pages.find(p=>uid(p.id)===S.bookPage)||pages[0]};
+}
+function notebookChoice(type,id,title,selected,detail=""){
+  return `<button type="button" class="book-choice" data-book-${type}="${esc(id)}"${selected?' aria-current="true"':""}>
+    <span>${esc(title)}</span>${detail?`<small>${esc(detail)}</small>`:""}</button>`;
+}
+function notebookHome(){
+  const matter=find("materia",S.group);
+  if(!matter){
+    const matters=S.data.materia.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre,"es"));
+    return `<section class="book-view"><header class="book-top"><h1>Cuadernos</h1></header>
+      ${matters.length?`<nav class="book-library" aria-label="Cuadernos por materia">
+        ${matters.map(m=>notebookChoice("matter",m.id,m.nombre,false,m.semestre)).join("")}</nav>`:
+        S.pending.has("materia")?'<p class="muted">Cargando materias…</p>':
+          `<div class="box"><p>Crea una materia para abrir su cuaderno.</p><div>${action("subject","Nueva materia")}</div></div>`}
+      </section>`;
+  }
+  const sections=bookSections(), classes=classesByDate(), ready=bookReady();
+  const {section,pages,archive,page}=notebookSelection(sections,classes);
+  const waiting=notebookTables.some(k=>S.pending.has(k));
+  const setup=S.missingNotebookTables.size>0;
+  const notice=waiting?'<p class="muted" role="status">Cargando secciones y páginas…</p>':
+    setup?`<div class="box book-notice"><p>Para crear secciones y páginas, activa los cuadernos en Supabase.</p>
+      <div><button type="button" class="btn" data-act="retrybook" ${S.loading?"disabled":""}>Comprobar activación</button></div></div>`:"";
+  return `<section class="book-view">
+    <header class="book-top">
+      <div>
+        <button type="button" class="pill-btn book-back" data-book-matter="">← Todos los cuadernos</button>
+        <h1>${esc(matter.nombre)}</h1>
+      </div>
+      <button type="button" data-view="resumen" class="pill-btn">Resumen de la materia</button>
+    </header>
+    ${notice}
+    <div class="book-workspace">
+      <section class="book-index" aria-labelledby="book-sections-heading">
+        <header><h2 id="book-sections-heading" tabindex="-1">Secciones</h2>${ready?action("newsection","+ Sección"):""}</header>
+        <nav aria-label="Secciones del cuaderno">
+          ${sections.map(s=>notebookChoice("section",s.id,s.titulo,s===section)).join("")}
+          ${classes.length?notebookChoice("section","clases","Apuntes de clase",archive):""}
+        </nav>
+        ${ready&&section?`<div class="actions book-index-actions">
+          ${action("renamesection","Renombrar")}${action("deletesection","Borrar sección","btn danger")}</div>`:""}
+      </section>
+      <section class="book-index" aria-labelledby="book-pages-heading">
+        <header><h2 id="book-pages-heading" tabindex="-1">Páginas</h2>${ready&&section?action("newpage","+ Página"):""}</header>
+        <nav aria-label="Páginas de la sección">
+          ${pages.map(p=>notebookChoice("page",p.id,p.titulo,p===page,archive?dateText(p.fecha):"")).join("")}
+        </nav>
+        ${section&&!pages.length?'<p class="muted">Esta sección aún no tiene páginas.</p>':""}
+      </section>
+      <section class="class-notebook book-sheet" aria-label="Apunte" tabindex="-1">
+        <header class="class-notebook-header">
+          <h2>${page?esc(page.titulo):"Apuntes"}</h2>
+          ${page?`<div class="actions">
+            ${archive?action("editbookclass","Editar clase"):ready?action("editpage","Editar página"):""}
+            ${archive?(ready&&sections.length?action("copybookclass","Copiar a sección"):""):
+              ready?action("deletepage","Borrar página","btn danger"):""}
+            ${archive?extLink(page.archivo_url,"Abrir en OneDrive"):""}
+          </div>`:""}
+        </header>
+        <div class="class-note-paper">${page?noteView(page.resumen,"Esta página todavía está vacía."):
+          `<p class="muted">${!ready?"Aquí podrás leer tus apuntes.":section?"Crea una página para empezar a escribir.":"Crea una sección para organizar tus páginas."}</p>`}</div>
+      </section>
+    </div>
+  </section>`;
 }
 
 function academicDetail(k,r){
@@ -1485,10 +1599,12 @@ async function toggleCompra(id){
 function renderDetail(){
   const r = current(), k = S.selected?.k;
   const readingClass = !!r && k === "clase";
-  $("#recordList").hidden = readingClass||isTodayView();
+  $("#recordList").hidden = readingClass||isTodayView()||isNotebookView();
   let html;
   if(isTodayView()){
     html=todayHome();
+  }else if(isNotebookView()){
+    html=notebookHome();
   }else if (r) {
     const meta = k === "soporte" ? [singular[r.tipo], r.aplicacion, r.categoria] :
       k === "mantenimiento" ? [maintenanceMeta(r)] : k === "personal" ? [r.categoria, r.dato_clave] :
@@ -1572,6 +1688,14 @@ const FAM=[
 ];
 const RT_SIZES=[10,13,16,18,24,32,48];
 const RT_SIZE_NAMES=["x-small","small","medium","large","x-large","xx-large","xxx-large"];
+const NOTE_STYLES=[
+  ["<p>","Texto normal","paragraph"],
+  ["<h1>","Título 1","heading-one"],
+  ["<h2>","Título 2","heading-two"],
+  ["<h3>","Subtítulo","heading-three"],
+  ["<blockquote>","Cita","quote"],
+  ["<pre>","Código","code"]
+];
 const RT_ALIGN={left:"justifyLeft",center:"justifyCenter",right:"justifyRight",justify:"justifyFull"};
 const colorOk=v=>/^(#[0-9a-f]{3,8}|rgba?\([\d\s,.%\/]+\))$/i.test(v||"");
 function noteFont(value){
@@ -1644,8 +1768,8 @@ function cleanHtml(html){
 }
 const plain=s=>!s?"":String(s).startsWith(RT)?
   new DOMParser().parseFromString(cleanHtml(s.slice(RT.length)),"text/html").body.textContent.replace(/\s+/g," ").trim():s;
-function noteView(s){
-  if(!s)return `<p class="muted">Aún no hay notas para esta clase.</p>`;
+function noteView(s,empty="Aún no hay notas para esta clase."){
+  if(!s)return `<p class="muted">${esc(empty)}</p>`;
   return String(s).startsWith(RT)?`<div class="rt">${cleanHtml(s.slice(RT.length))}</div>`:`<div class="doc">${prose(s)}</div>`;
 }
 function rtValue(){
@@ -1672,18 +1796,25 @@ function rtCmd(cmd,val){
   document.execCommand(cmd,false,val);
   rememberNoteSelection();
 }
-function rtField(v){
+function rtField(v,label="Notas de la clase"){
   const html=!v?"":String(v).startsWith(RT)?cleanHtml(v.slice(RT.length)):prose(v).replace(/\n/g,"<br>");
   const sel=(k,ph,opts)=>`<select data-rt="${k}" aria-label="${ph}"><option value="">${ph}</option>${
     opts.map(([a,b])=>`<option value="${esc(a)}">${esc(b)}</option>`).join("")}</select>`;
   const btn=(c,label,tip)=>`<button type="button" class="rtb" data-cmd="${c}" title="${tip}" aria-label="${tip}">${label}</button>`;
   const group=(name,controls)=>`<div class="rtgroup" role="group" aria-label="${name}">${controls}</div>`;
-  return `<div class="stack"><span id="rtLabel" class="lbl">Notas de la clase</span><div class="class-notebook">
+  const preview=(cmd,label,options)=>`<details class="rt-picker">
+    <summary>${label}</summary>
+    <div class="rt-picker-options" role="group" aria-label="${label}">
+      ${options.map(([value,name,cls,style])=>`<button type="button" class="rt-preview-option ${cls}"
+        data-rt-pick="${cmd}" data-rt-value="${esc(value)}"${style?` style="font-family:${esc(style)}"`:""}>${esc(name)}</button>`).join("")}
+    </div>
+  </details>`;
+  return `<div class="stack"><span id="rtLabel" class="lbl">${esc(label)}</span><div class="class-notebook">
     <div class="rtbar" role="group" aria-label="Formato del texto">
       ${group("Historial",btn("undo","↶","Deshacer") + btn("redo","↷","Rehacer"))}
       ${group("Tipografía",
-        sel("block","Estilo",[["<p>","Texto normal"],["<h1>","Título 1"],["<h2>","Título 2"],["<h3>","Subtítulo"],["<blockquote>","Cita"],["<pre>","Código"]]) +
-        sel("font","Fuente",FAM.map(([name,stack])=>[stack,name])) +
+        preview("formatBlock","Estilo",NOTE_STYLES) +
+        preview("fontName","Fuente",FAM.map(([name,stack])=>[stack,name,"font",stack])) +
         sel("size","Tamaño",RT_SIZES.map((size,index)=>[index+1,`${size} px`])))}
       ${group("Énfasis",
         btn("bold","<b>N</b>","Negrita (Ctrl+B)") + btn("italic","<i>K</i>","Cursiva (Ctrl+I)") +
@@ -1712,13 +1843,18 @@ document.addEventListener("selectionchange",rememberNoteSelection);
 document.addEventListener("mousedown",e=>{
   if(!e.target.closest?.(".rtbar"))return;
   rememberNoteSelection();
-  if(e.target.closest(".rtb"))e.preventDefault();
+  if(e.target.closest(".rtb,.rt-preview-option"))e.preventDefault();
+});
+document.addEventListener("click",e=>{
+  for(const picker of document.querySelectorAll(".rt-picker[open]")){
+    if(!picker.contains(e.target))picker.open=false;
+  }
 });
 document.addEventListener("change",e=>{
   const k=e.target.dataset?.rt,v=e.target.value;if(!k||!v)return;
   e.target.value="";
   if(k==="align")rtCmd(RT_ALIGN[v]);
-  else rtCmd({block:"formatBlock",font:"fontName",size:"fontSize",color:"foreColor",hilite:"hiliteColor"}[k],v);
+  else rtCmd({size:"fontSize",color:"foreColor",hilite:"hiliteColor"}[k],v);
 });
 document.addEventListener("paste",e=>{
   if(!e.target.closest?.("#rtEd"))return;
@@ -1726,7 +1862,7 @@ document.addEventListener("paste",e=>{
   const h=e.clipboardData.getData("text/html"),tx=e.clipboardData.getData("text/plain");
   document.execCommand("insertHTML",false,h?cleanHtml(h):esc(tx).replace(/\n/g,"<br>"));
 });
-const discardOk=()=>!(S.edit?.k==="clase"&&rtValue()!==rtInit)||confirm("Tienes cambios sin guardar en las notas. ¿Descartarlos?");
+const discardOk=()=>!(hasNoteEditor(S.edit?.k)&&rtValue()!==rtInit)||confirm("Tienes cambios sin guardar en las notas. ¿Descartarlos?");
 /*RT-END*/
 
 // ───────────── Editor ─────────────
@@ -1762,10 +1898,15 @@ function edit(k,r=null,preset={}){
   const requiredTables=k==="tarea"?["tarea","materia","clase"]:k==="clase"?["clase","materia"]:
     k==="horario"?["materia"]:k==="mantenimiento"?["mantenimiento","moto"]:k==="moto"?["moto","rodaje"]:[k];
   if(S.writing||requiredTables.some(key=>S.pending.has(key)))return toast("Espera a que termine la operación.");
+  if(notebookTables.includes(k)&&!bookReady())return toast("El cuaderno todavía no está disponible.");
+  const sections=k==="pagina"?bookSections():[];
+  if(k==="seccion"&&!find("materia",S.group))return;
+  if(k==="pagina"&&!sections.length)return toast("Crea una sección para guardar la página.");
   if((k==="clase"||k==="tarea")&&!S.data.materia.length){
     toast("Primero crea la materia. Después podrás añadir clases y actividades.");return edit("materia");
   }
   S.edit={k,id:r?.id??null}; $("#formErr").textContent="";
+  if(isNotebookView())S.edit.bookMatter=S.group;
   editorSaveButtons.forEach(button=>button.disabled=false);
   let html="",title="";
   if(k==="name"){
@@ -1776,6 +1917,14 @@ function edit(k,r=null,preset={}){
     html=field(config.field,"Enlace HTTPS",S.user?.user_metadata?.[config.field],"url",
       'maxlength="2048" placeholder="https://…"')+
       `<p class="muted">Deja el campo vacío para quitar el enlace.</p>`;
+  }else if(k==="seccion"){
+    title=r?"Renombrar sección":"Nueva sección";
+    html=field("titulo","Nombre de la sección",r?.titulo,"text",'required maxlength="120"');
+  }else if(k==="pagina"){
+    title=r?"Editar página":"Nueva página";
+    html=selectField("seccion_id","Sección",sections.map(s=>option(s.id,s.titulo,r?.seccion_id||preset.seccion_id)).join(""))+
+      field("titulo","Título de la página",r?.titulo??preset.titulo,"text",'required maxlength="200"')+
+      rtField(r?.resumen??preset.resumen,"Notas de la página");
   }else if(k==="materia"){
     title=r?"Editar materia":"Nueva materia";
     html=field("nombre","Nombre de la materia",r?.nombre,"text",'required maxlength="100" placeholder="Cálculo 2"')+
@@ -1875,11 +2024,11 @@ function edit(k,r=null,preset={}){
     }
   }
   $("#editorTitle").textContent=title; $("#formFields").innerHTML=html;
-  $("#editor").classList.toggle("wide",k==="clase");
+  $("#editor").classList.toggle("wide",hasNoteEditor(k));
   syncFields(r?.clase_id||preset.clase_id||"");
   $("#editor").showModal();
   rtSel=null;
-  if(k==="clase"){applyTheme();document.execCommand("defaultParagraphSeparator",false,"p");rtInit=rtValue()}
+  if(hasNoteEditor(k)){applyTheme();document.execCommand("defaultParagraphSeparator",false,"p");rtInit=rtValue()}
   (form.querySelector('[name="titulo"],[name="nombre"]')||form.querySelector("input"))?.focus();
 }
 function syncFields(chosen){
@@ -1918,7 +2067,7 @@ function syncFields(chosen){
 }
 form.addEventListener("change",e=>{if(["materia_id","tipo"].includes(e.target.name))syncFields()});
 function values(){
-  if(S.edit?.k==="clase")form.elements.resumen.value=rtValue();
+  if(hasNoteEditor(S.edit?.k))form.elements.resumen.value=rtValue();
   const d=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()]));
   for(const k of ["manual_url","archivo_url","enlace_url",...Object.values(universityLinks).map(link=>link.field)]){
     if(d[k]&&!httpsUrl(d[k]))throw Error("El enlace debe ser una dirección HTTPS válida.");
@@ -1933,6 +2082,12 @@ function values(){
     return {[linkField]:httpsUrl(d[linkField])||null};
   }
   if(k==="materia")return {nombre:d.nombre,semestre:d.semestre||null};
+  if(k==="seccion")return {titulo:d.titulo,materia_id:S.edit.bookMatter};
+  if(k==="pagina"){
+    if(!bookSections(S.edit.bookMatter).some(section=>uid(section.id)===d.seccion_id))
+      throw Error("Selecciona una sección de esta materia.");
+    return {titulo:d.titulo,seccion_id:d.seccion_id,resumen:d.resumen};
+  }
   if(k==="horario"){
     const bloques=[...form.querySelectorAll(".schedule-slot")].map(row=>({
       dia:Number(row.querySelector('[name="dia"]').value),
@@ -2020,7 +2175,7 @@ async function saveMaintenance(id,values,epoch){
 }
 form.onsubmit=async e=>{
   e.preventDefault();if(S.writing||!S.edit)return;
-  const {k,id}=S.edit,epoch=S.epoch;
+  const {k,id,bookMatter}=S.edit,epoch=S.epoch;
   S.writing=true;$("#formErr").textContent="";
   editorSaveButtons.forEach(button=>button.disabled=true);
   try{
@@ -2032,11 +2187,17 @@ form.onsubmit=async e=>{
       const target=k==="horario"?"materia":k;
       const data=await (k==="mantenimiento"?saveMaintenance(id,v,epoch):saveRow(target,id,v));if(epoch!==S.epoch)return;
       upsertLocal(target,data);
-      if(k==="moto"||k==="horario"){
+      if(k==="seccion"||k==="pagina"){
+        S.bookSection=uid(k==="seccion"?data.id:data.seccion_id);
+        S.bookPage=k==="pagina"?uid(data.id):"";
+      }else if(k==="clase"&&bookMatter){
+        S.group=uid(data.materia_id);openSemFor(S.group);
+        S.bookSection="clases";S.bookPage=uid(data.id);
+      }else if(k==="moto"||k==="horario"){
         /* solo refresca el widget; sin selección ni reinicio de filtros */
       }else{
       resetFilters();
-      if(k==="materia"){S.group=uid(data.id);openSemFor(S.group);S.view="resumen"}
+      if(k==="materia"){S.group=uid(data.id);openSemFor(S.group);S.view=id==null?"cuaderno":"resumen"}
       else{
         if(k==="soporte"){S.view=data.tipo;S.steps.delete(uid(data.id))}
         else if(k==="personal"){S.view="all"}
@@ -2047,7 +2208,9 @@ form.onsubmit=async e=>{
       }
     }
     $("#editor").close();S.edit=null;render();
-    if(k!=="name"&&k!=="moto"&&S.selected)focusDetail();
+    if(k==="seccion")$('#detail [data-book-section][aria-current="true"]')?.focus({preventScroll:true});
+    else if(k==="pagina"||(k==="clase"&&bookMatter))focusBookPage();
+    else if(k!=="name"&&k!=="moto"&&S.selected)focusDetail();
     toast("Cambios guardados.");
   }catch(err){$("#formErr").textContent=errorMessage(err)}
   finally{
@@ -2088,13 +2251,14 @@ function palette(){
   $("#pq").value="";renderResults();$("#palette").showModal();$("#pq").focus();
 }
 function searchTables(){
-  return isPersonal()?["personal","mantenimiento"]:isUni()?["materia","clase","tarea"]:["soporte"];
+  return isPersonal()?["personal","mantenimiento"]:isUni()?["materia","clase","tarea","pagina"]:["soporte"];
 }
 function renderResults(){
   const words=queryWords($("#pq").value),keys=searchTables();
   const results=[];
   for(const k of keys){
     for(const r of S.data[k]){
+      if(k==="pagina"&&!find("seccion",r.seccion_id))continue;
       if(matches(k,r,words))results.push(rowHtml(k,r));
       if(results.length===60)break;
     }
@@ -2104,6 +2268,10 @@ function renderResults(){
     `<p class="empty">${keys.some(k=>S.pending.has(k))?"Cargando…":"Sin resultados."}</p>`;
 }
 function newEntry(){
+  if(isNotebookView()){
+    if(!S.group)return edit("materia");
+    return act(notebookSelection().section?"newpage":"newsection");
+  }
   if(isMotoView()){
     if(S.errors.mantenimiento)return toast("Primero vuelve a cargar el historial de mantenimiento.");
     return edit("mantenimiento");
@@ -2114,13 +2282,15 @@ function newEntry(){
   if(S.view==="calendario")return edit("tarea");
   return edit("clase");
 }
-const BACKUP_VERSION=4;
-const BACKUP_ORDER=["materia","clase","tarea","soporte","personal","moto","compras","rodaje","mantenimiento"];
+const BACKUP_VERSION=5;
+const BACKUP_ORDER=["materia","clase","tarea","seccion","pagina","soporte","personal","moto","compras","rodaje","mantenimiento"];
 function exportData(){
   if(S.writing)return toast("Espera a que termine el guardado.");
   if(S.loading||Object.keys(S.errors).length)return toast("Carga todos los datos antes de exportar.");
-  const data={version:BACKUP_VERSION,fecha:today()};
-  for(const kind of BACKUP_ORDER)data[table[kind]]=S.data[kind];
+  const data={version:notebookTables.every(k=>S.missingNotebookTables.has(k))?4:BACKUP_VERSION,fecha:today()};
+  for(const kind of BACKUP_ORDER){
+    if(!S.missingNotebookTables.has(kind))data[table[kind]]=S.data[kind];
+  }
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download=`kardex-${today()}.json`;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
@@ -2144,7 +2314,7 @@ function backupRows(data){
   if(data?.version===2){
     data={version:3,entradas:data.soporte,kx_materias:data.materia,kx_clases:data.clase,kx_actividades:data.tarea};
   }
-  if(data?.version!==3&&data?.version!==BACKUP_VERSION){
+  if(![3,4,BACKUP_VERSION].includes(data?.version)){
     throw Error("Formato no reconocido. Usa un archivo exportado desde Kárdex.");
   }
   return BACKUP_ORDER.map(kind=>{
@@ -2175,6 +2345,8 @@ async function importData(file){
   try{data=JSON.parse(await file.text())}catch{throw Error("El archivo no es un JSON válido.")}
   if(epoch!==S.epoch||S.writing||S.loading)return;
   const backup=backupRows(data);
+  if(!bookReady()&&backup.some(([kind,rows])=>notebookTables.includes(kind)&&rows.length))
+    throw Error("Activa los cuadernos antes de importar este respaldo.");
   const total=backup.reduce((n,[,rows])=>n+rows.length,0);
   if(!total)throw Error("El archivo no contiene registros.");
   const moto=S.data.moto.length===1?S.data.moto[0]:null;
@@ -2204,8 +2376,55 @@ async function importData(file){
   }
   if(S.user?.id===userId)toast("Importación completada.");
 }
+function focusBookPage(){
+  const sheet=$("#detail .book-sheet");
+  sheet?.focus({preventScroll:true});
+  sheet?.scrollIntoView({block:"nearest"});
+}
+async function removeBookRecord(kind,record){
+  if(!bookReady()||S.writing||!record)return;
+  const children=kind==="seccion"?bookPages(record.id):[];
+  const content=kind==="seccion"?" y todas sus páginas":"";
+  if(!confirm(`¿Borrar «${record.titulo}»${content}? Esta acción no se puede deshacer.`))return;
+  const epoch=S.epoch;
+  S.writing=true;
+  try{
+    const {error}=await db.from(table[kind]).delete().eq("id",record.id).select("id").single();
+    if(error)throw error;
+    if(epoch!==S.epoch)return;
+    S.data[kind]=S.data[kind].filter(row=>uid(row.id)!==uid(record.id));
+    if(kind==="seccion"){
+      const removed=new Set(children.map(p=>uid(p.id)));
+      S.data.pagina=S.data.pagina.filter(p=>!removed.has(uid(p.id)));
+      S.bookSection="";
+    }
+    S.bookPage="";
+    renderDetail();
+    (kind==="seccion"?$("#book-sections-heading"):$("#book-pages-heading"))?.focus({preventScroll:true});
+    toast(kind==="seccion"?"Sección borrada.":"Página borrada.");
+  }finally{if(epoch===S.epoch)S.writing=false}
+}
+const bookActions=new Set(["newsection","renamesection","deletesection","newpage","editpage","deletepage",
+  "editbookclass","copybookclass","retrybook"]);
+function actOnNotebook(a){
+  if(!isNotebookView()||!find("materia",S.group))return;
+  const sections=bookSections();
+  const {section,page,archive}=notebookSelection(sections);
+  if(a==="editbookclass"&&archive&&page)return edit("clase",page);
+  if(a==="retrybook"){if(!S.loading&&!S.writing)return load(notebookTables);return}
+  if(!bookReady())return toast("El cuaderno todavía no está disponible.");
+  if(a==="newsection")return edit("seccion");
+  if(a==="renamesection"&&section)return edit("seccion",section);
+  if(a==="deletesection")return removeBookRecord("seccion",section);
+  if(a==="newpage"&&section)return edit("pagina",null,{seccion_id:section.id});
+  if(a==="editpage"&&!archive&&page)return edit("pagina",page);
+  if(a==="deletepage"&&!archive)return removeBookRecord("pagina",page);
+  if(a==="copybookclass"&&archive&&page&&sections.length)
+    return edit("pagina",null,{titulo:page.titulo,resumen:page.resumen});
+}
 async function act(a){
   const r=current();
+  if(bookActions.has(a))return actOnNotebook(a);
   if(a==="today"){resetFilters();S.view="hoy";render();return focusDetail()}
   if(a==="settings"){fillSettings();return $("#settings").showModal()}
   if(a==="setclose")return $("#settings").close();
@@ -2283,10 +2502,11 @@ async function act(a){
   if(a==="import"){$("#settings").close();return $("#importFile").click()}
   if(a==="delsubject"){
     const m=find("materia",S.group);if(!m||S.writing)return;
-    if(["materia","clase","tarea"].some(k=>S.pending.has(k)))return toast("Espera a que carguen las materias y sus registros.");
+    if(["materia","clase","tarea",...notebookTables].some(k=>S.pending.has(k)))
+      return toast("Espera a que carguen las materias y sus registros.");
     const c=S.data.clase.filter(x=>uid(x.materia_id)===uid(m.id)).length,
       t=S.data.tarea.filter(x=>uid(x.materia_id)===uid(m.id)).length;
-    if(!confirm(`¿Borrar «${m.nombre}» junto con ${c} clases y ${t} actividades? Esta acción no se puede deshacer.`))return;
+    if(!confirm(`¿Borrar «${m.nombre}» junto con ${c} clases, ${t} actividades y su cuaderno? Esta acción no se puede deshacer.`))return;
     const epoch=S.epoch;S.writing=true;
     try{
       const {error}=await db.from(table.materia).delete().eq("id",m.id).select("id").single();
@@ -2295,6 +2515,9 @@ async function act(a){
       S.data.materia=S.data.materia.filter(x=>uid(x.id)!==uid(m.id));
       S.data.clase=S.data.clase.filter(x=>uid(x.materia_id)!==uid(m.id));
       S.data.tarea=S.data.tarea.filter(x=>uid(x.materia_id)!==uid(m.id));
+      const sections=new Set(bookSections(m.id).map(s=>uid(s.id)));
+      S.data.seccion=S.data.seccion.filter(s=>!sections.has(uid(s.id)));
+      S.data.pagina=S.data.pagina.filter(p=>!sections.has(uid(p.seccion_id)));
       S.group="";changeView("resumen");toast("Materia borrada.");
     }finally{S.writing=false}
     return;
@@ -2447,12 +2670,23 @@ window.addEventListener("resize",()=>closeRecordMenu(true));
 document.addEventListener("click",e=>{
   const b=e.target.closest("button, .donut-seg[data-group]");if(!b)return;
   const d=b.dataset;
+  if(d.rtPick){
+    b.closest(".rt-picker").open=false;
+    return rtCmd(d.rtPick,d.rtValue);
+  }
   if(d.cmd)return rtCmd(d.cmd);
   if(d.themeOpt)return setTheme(d.themeOpt);
   if(d.act)return run(d.act);
   if(d.todayJump)return openTodayItem(d.todayJump);
   if(d.space)return switchSpace(d.space);
   if(d.view)return changeView(d.view);
+  if("bookMatter" in d)return openNotebook(d.bookMatter);
+  if(d.bookSection){
+    S.bookSection=d.bookSection;S.bookPage="";renderDetail();
+    $('#detail [data-book-section][aria-current="true"]')?.focus({preventScroll:true});
+    return;
+  }
+  if(d.bookPage){S.bookPage=d.bookPage;renderDetail();return focusBookPage()}
   if(d.compra){toggleCompra(d.compra);return}
   if(d.copySupport){
     const record = find("soporte", d.copySupport);
@@ -2482,7 +2716,8 @@ document.addEventListener("click",e=>{
     return;
   }
   if("group" in d){
-    S.group=uid(S.group)===uid(d.group)?"":d.group;openSemFor(S.group);changeView(isUni()?"resumen":isTodayView()?"all":S.view);return;
+    if(isUni())return openNotebook(d.group);
+    S.group=uid(S.group)===uid(d.group)?"":d.group;openSemFor(S.group);changeView(isTodayView()?"all":S.view);return;
   }
   if("chip" in d){S.chip=d.chip;renderList();return}
   if(d.day){
@@ -2493,9 +2728,11 @@ document.addEventListener("click",e=>{
   if(d.open){
     const fromPalette=$("#palette").open;
     if(fromPalette){
-      $("#palette").close();resetFilters();
+      $("#palette").close();
+      if(d.open==="pagina"||d.open==="materia")return openRecord(d.open,d.id);
+      resetFilters();
       S.view=(d.open==="soporte"||d.open==="personal")?"all":d.open==="clase"?"clase":
-        d.open==="materia"?"resumen":d.open==="mantenimiento"?"mantenimiento":find("tarea",d.id)?.tipo||"actividad";
+        d.open==="mantenimiento"?"mantenimiento":find("tarea",d.id)?.tipo||"actividad";
     }
     openRecord(d.open,d.id,!fromPalette&&!!b.closest("#items"));
   }
@@ -2569,6 +2806,8 @@ $("#detail").addEventListener("change",e=>{
 $("#editor").addEventListener("cancel",e=>{if(S.writing||!discardOk())e.preventDefault()});
 $("#editor").addEventListener("close",applyTheme);
 form.onkeydown=e=>{
+  const picker=e.key==="Escape"?form.querySelector(".rt-picker[open]"):null;
+  if(picker){e.preventDefault();picker.open=false;picker.querySelector("summary").focus();return}
   if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();form.requestSubmit()}
 };
 document.addEventListener("keydown",e=>{
