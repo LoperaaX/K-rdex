@@ -17,6 +17,8 @@ const notebookTables=["seccion","pagina"];
 const types = {plantilla:"Plantillas", proceso:"Procesos", nota:"Aprendizajes"};
 const singular = {plantilla:"Plantilla", proceso:"Proceso", nota:"Aprendizaje"};
 const states = {pendiente:"Pendiente", en_proceso:"En progreso", completada:"Completada"};
+const taskTypeLabel = task => task.es_parcial?"Parcial":task.tipo==="evaluacion"?"Evaluación":"Actividad";
+const supportsPartials = () => S.data.materia.some(matter=>Object.hasOwn(matter,"carpeta_url"));
 const uniViews = {resumen:"Resumen", cuaderno:"Cuadernos", actividad:"Actividades", evaluacion:"Evaluaciones", calendario:"Calendario"};
 const personalViews = {all:"Todo", fijadas:"Fijadas", mantenimiento:"Mi moto"};
 const serviceIntervals = {dias:["día","días"], semanas:["semana","semanas"], meses:["mes","meses"]};
@@ -405,7 +407,7 @@ function rowHtml(k,r,showTaskType=false){
   const meta=k==="mantenimiento"?maintenanceMeta(r):k==="soporte"?`${r.aplicacion} · ${singular[r.tipo]||"Entrada"}`:
     k==="personal"?(r.categoria||"Personal"):
     k==="pagina"?`Página · ${subject(find("seccion",r.seccion_id)?.materia_id)}`:
-    k==="materia"?"Materia":`${showTaskType&&k==="tarea"?(r.tipo==="evaluacion"?"Evaluación":"Actividad"):subject(r.materia_id)} · ${dateText(r.fecha)}`;
+    k==="materia"?"Materia":`${showTaskType&&k==="tarea"?taskTypeLabel(r):subject(r.materia_id)} · ${dateText(r.fecha)}`;
   const desc=k==="mantenimiento"?r.contenido:k==="soporte"?r.descripcion||supportCopyText(r):k==="personal"?(r.dato_clave||r.contenido):k==="pagina"?find("seccion",r.seccion_id)?.titulo:k==="clase"?r.modulo||plain(r.resumen):
     k==="materia"?r.semestre:states[r.estado];
   const selected=S.selected?.k===k&&uid(S.selected.id)===uid(r.id);
@@ -415,7 +417,7 @@ function rowHtml(k,r,showTaskType=false){
 }
 function visibleTables(){
   if(isTodayView())return Object.values(todayCardTables).flat();
-  if(isNotebookView())return ["materia","clase",...notebookTables];
+  if(isNotebookView())return ["materia","clase","tarea",...notebookTables];
   if(isMotoView())return ["mantenimiento","moto","rodaje"];
   if(isPersonal())return ["personal","moto","compras"];
   if(isUni())return ["materia","clase","tarea"];
@@ -720,10 +722,11 @@ function scheduleSummary(matter){
 }
 function scopedTasksList(tasks){
   return tasks.length?tasks.map(r=>keyBtn("tarea",r,
-    `${dateText(r.fecha)} · ${r.titulo} · ${r.tipo==="evaluacion"?"Evaluación":"Actividad"} · ${states[r.estado]}`)).join(""):
+    `${dateText(r.fecha)} · ${r.titulo} · ${taskTypeLabel(r)} · ${states[r.estado]}`)).join(""):
     `<p class="muted">No hay actividades para mostrar.</p>`;
 }
 function calendar(full = false) {
+  const notebook=isNotebookView();
   const y = S.month.getFullYear(), m = S.month.getMonth();
   const firstDay = new Date(y, m, 1);
   const offset = (firstDay.getDay() + 6) % 7;
@@ -771,7 +774,7 @@ function calendar(full = false) {
         <button data-act="nextmonth" aria-label="Mes siguiente" class="pill-btn py-1 px-2.5 text-xs">›</button>
       </div>
       <div class="cal-grid">${cells}</div>
-      <p class="text-[11px] text-zinc-400">Selecciona un día para ver las clases y entregas.</p>
+      ${notebook?"":'<p class="text-[11px] text-zinc-400">Selecciona un día para ver las clases y entregas.</p>'}
       ${S.day || full ? `
         <div class="pt-2 border-t border-white/10 space-y-1.5">
           <div class="flex items-center justify-between text-xs">
@@ -786,7 +789,7 @@ function calendar(full = false) {
             <h3 class="eyebrow calendar-section-title">Entregas y evaluaciones</h3>`:""}
           ${dayTasks.length ? dayTasks.map(t => `
             <button data-open="tarea" data-id="${esc(t.id)}" class="block w-full text-left text-xs p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white">
-              ${esc(t.titulo)} · <span class="opacity-75">${states[t.estado] || "Pendiente"}</span>
+              ${notebook?`<b>${taskTypeLabel(t)}</b> · `:""}${esc(t.titulo)} · <span class="opacity-75">${states[t.estado] || "Pendiente"}</span>
             </button>
           `).join("") : `<p class="text-xs text-zinc-500">Sin entregas en este período.</p>`}
         </div>
@@ -940,6 +943,32 @@ function notebookLibrary(){
         `<div class="box"><p>Crea una materia para abrir su cuaderno.</p><div>${action("subject","Nueva materia")}</div></div>`}
   </section>`;
 }
+function notebookAgenda(){
+  const tasks=scoped("tarea").sort((a,b)=>Number(a.estado==="completada")-Number(b.estado==="completada")||
+    (a.fecha||"9999").localeCompare(b.fecha||"9999")||byNoteTitle(a,b));
+  return `<div class="book-agenda">
+    <section aria-labelledby="book-calendar-heading">
+      <h2 id="book-calendar-heading">Calendario</h2>
+      ${calendar()}
+    </section>
+    <section aria-labelledby="book-tasks-heading">
+      <div class="book-agenda-heading">
+        <h2 id="book-tasks-heading">Actividades y evaluaciones</h2>
+        ${action("booktask","+ Registrar","pill-btn")}
+      </div>
+      ${tasks.length?`<ul class="book-task-list">${tasks.map(task=>{
+        const lesson=task.clase_id&&find("clase",task.clase_id);
+        return `<li><button type="button" data-open="tarea" data-id="${esc(task.id)}">
+          <span class="book-task-meta"><span class="pill-tag">${taskTypeLabel(task)}</span>
+            <span>${task.fecha?`<time datetime="${esc(task.fecha)}">${dateText(task.fecha)}</time>`:"Sin fecha"}</span>
+            <span>${esc(states[task.estado]||"Pendiente")}</span></span>
+          <strong>${esc(task.titulo)}</strong>
+          ${lesson?`<small>Clase · ${esc(lesson.titulo)}</small>`:""}
+        </button></li>`;
+      }).join("")}</ul>`:`<p class="box muted">${S.pending.has("tarea")?"Cargando actividades…":"Todavía no hay actividades ni evaluaciones registradas."}</p>`}
+    </section>
+  </div>`;
+}
 function notebookHome(){
   const matter=find("materia",S.group);
   if(!matter)return notebookLibrary();
@@ -956,9 +985,14 @@ function notebookHome(){
         <button type="button" class="pill-btn book-back" data-book-matter="">← Todos los cuadernos</button>
         <h1>${esc(matter.nombre)}</h1>
       </div>
-      <button type="button" data-view="resumen" class="pill-btn">Resumen de la materia</button>
+      <div class="actions">
+        ${extLink(matter.carpeta_url,"Abrir carpeta de la materia")}
+        ${Object.hasOwn(matter,"carpeta_url")?action("bookfolder",matter.carpeta_url?"Editar enlace":"Vincular carpeta","pill-btn"):""}
+        <button type="button" data-view="resumen" class="pill-btn">Resumen de la materia</button>
+      </div>
     </header>
     ${notice}
+    ${notebookAgenda()}
     <div class="book-workspace">
       <section class="book-index" aria-labelledby="book-sections-heading">
         <header><h2 id="book-sections-heading" tabindex="-1">Secciones</h2>${ready?action("newsection","+ Sección"):""}</header>
@@ -1611,12 +1645,12 @@ function renderDetail(){
   let html;
   if(isTodayView()){
     html=todayHome();
-  }else if(isNotebookView()){
+  }else if(isNotebookView()&&!r){
     html=notebookHome();
   }else if (r) {
     const meta = k === "soporte" ? [singular[r.tipo], r.aplicacion, r.categoria] :
       k === "mantenimiento" ? [maintenanceMeta(r)] : k === "personal" ? [r.categoria, r.dato_clave] :
-      [k === "clase" ? "Clase" : r.tipo === "evaluacion" ? "Evaluación" : "Actividad",
+      [k === "clase" ? "Clase" : taskTypeLabel(r),
         subject(r.materia_id), dateText(r.fecha), r.modulo];
     const pin = k === "soporte" || k === "personal";
     const process = k === "soporte" && r.tipo === "proceso";
@@ -1904,7 +1938,7 @@ form.addEventListener("click",e=>{
 });
 function edit(k,r=null,preset={}){
   const requiredTables=k==="tarea"?["tarea","materia","clase"]:k==="clase"?["clase","materia"]:
-    k==="horario"?["materia"]:k==="mantenimiento"?["mantenimiento","moto"]:k==="moto"?["moto","rodaje"]:[k];
+    k==="horario"||k==="carpeta"?["materia"]:k==="mantenimiento"?["mantenimiento","moto"]:k==="moto"?["moto","rodaje"]:[k];
   if(S.writing||requiredTables.some(key=>S.pending.has(key)))return toast("Espera a que termine la operación.");
   if(notebookTables.includes(k)&&!bookReady())return toast("El cuaderno todavía no está disponible.");
   const sections=k==="pagina"?bookSections():[];
@@ -1937,6 +1971,11 @@ function edit(k,r=null,preset={}){
     title=r?"Editar materia":"Nueva materia";
     html=field("nombre","Nombre de la materia",r?.nombre,"text",'required maxlength="100" placeholder="Cálculo 2"')+
       field("semestre","Semestre o periodo",r?.semestre,"text",'maxlength="80" placeholder="2026-2"');
+  }else if(k==="carpeta"){
+    title="Carpeta de la materia";
+    html=`<p class="muted">${esc(r.nombre)}</p>`+
+      field("carpeta_url","Enlace a la carpeta",r.carpeta_url,"url",'maxlength="2048" placeholder="https://…"')+
+      (r.carpeta_url?'<p class="muted">Deja el campo vacío para quitar el enlace.</p>':"");
   }else if(k==="horario"){
     title="Horario semanal";
     html=`<p class="muted">${esc(r.nombre)}</p><div class="grid2">
@@ -2020,11 +2059,12 @@ function edit(k,r=null,preset={}){
         rtField(r?.resumen)+
         field("archivo_url","Apunte en OneDrive · enlace HTTPS",r?.archivo_url,"url");
     }else{
-      const typ=r?.tipo||preset.tipo||"actividad";
-      title=r?"Editar registro":typ==="evaluacion"?"Nueva evaluación":"Nueva actividad";
-      html=subj+selectField("tipo","Tipo",option("actividad","Actividad",typ)+option("evaluacion","Evaluación",typ))+
+      const typ=r?.es_parcial?"parcial":r?.tipo||preset.tipo||"actividad";
+      title=r?"Editar registro":preset.agenda?"Registrar en la agenda":typ==="evaluacion"?"Nueva evaluación":"Nueva actividad";
+      html=subj+selectField("tipo","Tipo",option("actividad","Actividad",typ)+option("evaluacion","Evaluación",typ)+
+        (supportsPartials()?option("parcial","Parcial",typ):""))+
         name+selectField("clase_id","Clase de origen · opcional","")+
-        `<div class="grid2">${field("fecha","Fecha de entrega o evaluación",r?.fecha,"date")}
+        `<div class="grid2">${field("fecha","Fecha de entrega o evaluación",r?r.fecha:preset.fecha,"date")}
         ${selectField("estado","Estado",Object.entries(states).map(([v,t])=>option(v,t,r?.estado||"pendiente")).join(""))}</div>
         <div id="pesoField">${field("peso","Peso en la nota (%) · opcional",r?.peso,"number",'min="0" max="100" step="0.01"')}</div>`+
         area("descripcion","Instrucciones o notas",r?.descripcion)+
@@ -2069,7 +2109,7 @@ function syncFields(chosen){
     el.clase_id.innerHTML=option("","Sin vincular",chosenId)+S.data.clase
       .filter(c=>c.materia_id===el.materia_id.value).sort((a,b)=>b.fecha.localeCompare(a.fecha))
       .map(c=>option(c.id,dateText(c.fecha)+" · "+c.titulo,chosenId)).join("");
-    const evalType=el.tipo.value==="evaluacion";
+    const evalType=el.tipo.value!=="actividad";
     $("#pesoField").hidden=!evalType;el.peso.disabled=!evalType;
   }
 }
@@ -2077,7 +2117,7 @@ form.addEventListener("change",e=>{if(["materia_id","tipo"].includes(e.target.na
 function values(){
   if(hasNoteEditor(S.edit?.k))form.elements.resumen.value=rtValue();
   const d=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()]));
-  for(const k of ["manual_url","archivo_url","enlace_url",...Object.values(universityLinks).map(link=>link.field)]){
+  for(const k of ["manual_url","archivo_url","enlace_url","carpeta_url",...Object.values(universityLinks).map(link=>link.field)]){
     if(d[k]&&!httpsUrl(d[k]))throw Error("El enlace debe ser una dirección HTTPS válida.");
   }
   for(const k of ["nombre","titulo","aplicacion"]){
@@ -2090,6 +2130,7 @@ function values(){
     return {[linkField]:httpsUrl(d[linkField])||null};
   }
   if(k==="materia")return {nombre:d.nombre,semestre:d.semestre||null};
+  if(k==="carpeta")return {carpeta_url:httpsUrl(d.carpeta_url)||null};
   if(k==="seccion")return {titulo:d.titulo,materia_id:S.edit.bookMatter};
   if(k==="pagina"){
     if(!bookSections(S.edit.bookMatter).some(section=>uid(section.id)===d.seccion_id))
@@ -2142,7 +2183,9 @@ function values(){
       aceite_marca:d.aceite_marca||null,filtro_referencia:d.filtro_referencia||null,costo:d.costo?Number(d.costo):null};
   }
   if(k==="clase")return {...d,modulo:d.modulo||null,archivo_url:d.archivo_url||null};
-  return {...d,clase_id:d.clase_id||null,fecha:d.fecha||null,
+  const partial=d.tipo==="parcial";
+  return {...d,tipo:partial?"evaluacion":d.tipo,...(supportsPartials()?{es_parcial:partial}:{}),
+    clase_id:d.clase_id||null,fecha:d.fecha||null,
     peso:d.peso?Number(d.peso):null,archivo_url:d.archivo_url||null};
 }
 function upsertLocal(k,r){
@@ -2192,16 +2235,19 @@ form.onsubmit=async e=>{
       const {data,error}=await db.auth.updateUser({data:v});if(error)throw error;
       if(epoch!==S.epoch)return;S.user=data.user;
     }else{
-      const target=k==="horario"?"materia":k;
+      const target=k==="horario"||k==="carpeta"?"materia":k;
       const data=await (k==="mantenimiento"?saveMaintenance(id,v,epoch):saveRow(target,id,v));if(epoch!==S.epoch)return;
       upsertLocal(target,data);
       if(k==="seccion"||k==="pagina"){
         S.bookSection=uid(k==="seccion"?data.id:data.seccion_id);
         S.bookPage=k==="pagina"?uid(data.id):"";
       }else if(k==="clase"&&bookMatter){
+        clearSelection();
         S.group=uid(data.materia_id);openSemFor(S.group);
         S.bookSection="clases";S.bookPage=uid(data.id);
-      }else if(k==="moto"||k==="horario"){
+      }else if(k==="tarea"&&bookMatter===uid(data.materia_id)){
+        S.selected={k,id:uid(data.id)};
+      }else if(k==="moto"||k==="horario"||k==="carpeta"){
         /* solo refresca el widget; sin selección ni reinicio de filtros */
       }else{
       resetFilters();
@@ -2438,6 +2484,10 @@ async function act(a){
   if(a==="setclose")return $("#settings").close();
   if(a==="recclose")return $("#recover").close();
   if(a==="back"){
+    if(isNotebookView()){
+      clearSelection();renderDetail();focusDetail();
+      return;
+    }
     if(S.selected?.k==="soporte"&&!$("#recordList").hidden){
       const row=supportListRow(S.selected.id);
       clearSelection();renderSupportSelection(null);
@@ -2479,6 +2529,15 @@ async function act(a){
   if(a==="onedrive")return edit("onedrive");
   if(a==="subject")return edit("materia");
   if(a==="editsubject")return edit("materia",find("materia",S.group));
+  if(a==="bookfolder"){
+    const matter=find("materia",S.group);
+    if(matter&&Object.hasOwn(matter,"carpeta_url"))return edit("carpeta",matter);
+    return;
+  }
+  if(a==="booktask"){
+    const {archive,page}=notebookSelection();
+    return edit("tarea",null,{agenda:true,materia_id:S.group,clase_id:archive?page?.id:"",fecha:S.day});
+  }
   if(a==="editschedule"){
     const matter=find("materia",S.group);
     if(!matter)return;

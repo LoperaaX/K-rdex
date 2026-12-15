@@ -17,6 +17,8 @@ Antes de desplegar los horarios de Universidad, ejecuta `horarios.sql` en el SQL
 
 Para habilitar la creación de secciones y páginas de Universidad, ejecuta `cuadernos.sql` en el SQL Editor del mismo proyecto. Cada materia tiene un cuaderno. Los apuntes existentes aparecen en **Apuntes de clase** y se pueden consultar, editar o copiar a una sección. Cada página nueva admite títulos, fuentes, listas y colores del editor de notas.
 
+Para habilitar el enlace de carpeta por materia y registrar parciales desde los cuadernos, ejecuta `agenda-cuadernos.sql` en el mismo proyecto. Las actividades y evaluaciones existentes aparecen automáticamente en la agenda de su materia.
+
 Antes de desplegar **Personal → Mi moto**, ejecuta `mantenimientos.sql`, `mantenimiento-kilometraje.sql`, `mantenimiento-seguimiento.sql` y `mantenimiento-programado.sql` en ese orden en el SQL Editor de Supabase. El panel fijo comparte el odómetro del garaje y muestra los plazos de aceite y filtro de aire. Cada cambio del panel requiere el kilometraje del servicio y su intervalo. Al guardar un cambio programado como realizado, el intervalo comienza en el kilometraje real que se registre.
 
 Ejecuta después `moto-bitacora.sql` para guardar la última lectura del odómetro de cada día, en hora de Colombia, y habilitar los datos de repuestos y las fotos privadas de facturas.

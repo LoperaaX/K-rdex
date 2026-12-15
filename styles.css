@@ -231,6 +231,20 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
 .book-top {display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .book-top h1 {font-size:clamp(2rem,4vw,3.2rem);overflow-wrap:anywhere}
 .book-back {margin-bottom:9px}
+.book-agenda {display:grid;grid-template-columns:minmax(245px,.85fr) minmax(0,1.35fr);gap:16px;align-items:start}
+.book-agenda > section {min-width:0}
+.book-agenda h2 {font:600 .9rem/1.25 var(--sans);margin:0}
+.book-agenda > section > h2,.book-agenda-heading {min-height:34px;margin-bottom:8px}
+.book-agenda > section > h2 {display:flex;align-items:center}
+.book-agenda-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.book-task-list {max-height:20rem;overflow:auto;list-style:none;margin:0;padding:0;
+  border:1px solid var(--line);border-radius:13px;background:var(--card)}
+.book-task-list li+li {border-top:1px solid var(--line)}
+.book-task-list button {display:grid;gap:4px;width:100%;padding:10px 13px;overflow-wrap:anywhere}
+.book-task-list button:hover {background:var(--accent-soft)}
+.book-task-list button:focus-visible {outline-offset:-2px}
+.book-task-meta {display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+@media(max-width:720px){.book-agenda {grid-template-columns:minmax(0,1fr)}}
 .book-library {display:grid;gap:28px}
 .book-shelf {min-width:0}
 .book-shelf h2 {
