@@ -1716,18 +1716,40 @@ const RT="\x3c!--rt-->";
 let rtSel=null,rtInit="";
 const OK_TAGS=new Set("P DIV BR B STRONG I EM U S STRIKE SUB SUP H1 H2 H3 UL OL LI BLOCKQUOTE PRE CODE A SPAN HR FONT".split(" "));
 const DROP_TAGS=new Set("SCRIPT STYLE IFRAME OBJECT EMBED LINK META NOSCRIPT TEMPLATE SVG MATH FORM INPUT BUTTON TEXTAREA SELECT".split(" "));
-const FAM=[
-  ["Inter","Inter, system-ui, sans-serif"],
-  ["Arial","Arial, sans-serif"],
-  ["Calibri","Calibri, Arial, sans-serif"],
-  ["Verdana","Verdana, sans-serif"],
-  ["Georgia","Georgia, serif"],
-  ["Century","Century, Georgia, serif"],
-  ["Times New Roman","'Times New Roman', Georgia, serif"],
-  ["Instrument Serif","'Instrument Serif', Georgia, serif"],
-  ["Consolas","Consolas, ui-monospace, monospace"],
-  ["Monoespaciada","ui-monospace, Consolas, monospace"]
+const NOTE_MONO="ui-monospace, Consolas, monospace";
+const NOTE_FONT_GROUPS=[
+  ["Sin remates",[
+    ["Inter","Inter, system-ui, sans-serif"],
+    ["DM Sans","'DM Sans', Arial, sans-serif",true],
+    ["Source Sans 3","'Source Sans 3', Arial, sans-serif",true],
+    ["Atkinson Hyperlegible","'Atkinson Hyperlegible', Arial, sans-serif",true],
+    ["Nunito","Nunito, Arial, sans-serif",true],
+    ["Arial","Arial, sans-serif"],
+    ["Calibri","Calibri, Arial, sans-serif"],
+    ["Verdana","Verdana, sans-serif"]
+  ]],
+  ["Con remates",[
+    ["Lora","Lora, Georgia, serif",true],
+    ["Source Serif 4","'Source Serif 4', Georgia, serif",true],
+    ["Playfair Display","'Playfair Display', Georgia, serif",true],
+    ["Literata","Literata, Georgia, serif",true],
+    ["Instrument Serif","'Instrument Serif', Georgia, serif"],
+    ["Georgia","Georgia, serif"],
+    ["Century","Century, Georgia, serif"],
+    ["Times New Roman","'Times New Roman', Georgia, serif"]
+  ]],
+  ["Monoespaciadas",[
+    ["IBM Plex Mono","'IBM Plex Mono', Consolas, monospace",true],
+    ["JetBrains Mono","'JetBrains Mono', Consolas, monospace",true],
+    ["Consolas","Consolas, ui-monospace, monospace"],
+    ["Monoespaciada",NOTE_MONO]
+  ]],
+  ["Manuscritas",[
+    ["Caveat","Caveat, 'Segoe Print', cursive","wght@400;700"],
+    ["Patrick Hand","'Patrick Hand', 'Segoe Print', cursive",""]
+  ]]
 ];
+const NOTE_FONTS=NOTE_FONT_GROUPS.flatMap(([,fonts])=>fonts);
 const RT_SIZES=[10,13,16,18,24,32,48];
 const RT_SIZE_NAMES=["x-small","small","medium","large","x-large","xx-large","xxx-large"];
 const NOTE_STYLES=[
@@ -1739,11 +1761,25 @@ const NOTE_STYLES=[
   ["<pre>","Código","code"]
 ];
 const RT_ALIGN={left:"justifyLeft",center:"justifyCenter",right:"justifyRight",justify:"justifyFull"};
+const NOTE_TOGGLES=["bold","italic","underline","strikeThrough","subscript","superscript","insertUnorderedList","insertOrderedList"];
 const colorOk=v=>/^(#[0-9a-f]{3,8}|rgba?\([\d\s,.%\/]+\))$/i.test(v||"");
 function noteFont(value){
   const first=String(value||"").split(",")[0].trim().replace(/^['"]|['"]$/g,"").toLowerCase();
-  if(["mono","monospace","ui-monospace"].includes(first))return FAM.at(-1)[1];
-  return FAM.find(([name])=>name.toLowerCase()===first)?.[1];
+  if(["mono","monospace","ui-monospace"].includes(first))return NOTE_MONO;
+  return NOTE_FONTS.find(([name])=>name.toLowerCase()===first)?.[1];
+}
+function loadNoteFonts(){
+  if($("#note-fonts"))return;
+  const url=new URL("https://fonts.googleapis.com/css2");
+  for(const [name,,styles] of NOTE_FONTS){
+    if(styles===undefined)continue;
+    const axes=styles===true?"ital,wght@0,400;0,700;1,400;1,700":styles;
+    url.searchParams.append("family",name+(axes?":"+axes:""));
+  }
+  url.searchParams.set("display","swap");
+  const sheet=document.createElement("link");
+  sheet.id="note-fonts";sheet.rel="stylesheet";sheet.href=url.href;
+  document.head.append(sheet);
 }
 function noteFontSize(value,legacy){
   const keyword=value==="xx-small"?0:RT_SIZE_NAMES.indexOf(value);
@@ -1812,7 +1848,10 @@ const plain=s=>!s?"":String(s).startsWith(RT)?
   new DOMParser().parseFromString(cleanHtml(s.slice(RT.length)),"text/html").body.textContent.replace(/\s+/g," ").trim():s;
 function noteView(s,empty="Aún no hay notas para esta clase."){
   if(!s)return `<p class="muted">${esc(empty)}</p>`;
-  return String(s).startsWith(RT)?`<div class="rt">${cleanHtml(s.slice(RT.length))}</div>`:`<div class="doc">${prose(s)}</div>`;
+  if(!String(s).startsWith(RT))return `<div class="doc">${prose(s)}</div>`;
+  const html=cleanHtml(s.slice(RT.length));
+  if(html.includes("font-family:"))loadNoteFonts();
+  return `<div class="rt">${html}</div>`;
 }
 function rtValue(){
   const ed=$("#rtEd");if(!ed)return "";
@@ -1839,24 +1878,30 @@ function rtCmd(cmd,val){
   rememberNoteSelection();
 }
 function rtField(v,label="Notas de la clase"){
+  loadNoteFonts();
   const html=!v?"":String(v).startsWith(RT)?cleanHtml(v.slice(RT.length)):prose(v).replace(/\n/g,"<br>");
   const sel=(k,ph,opts)=>`<select data-rt="${k}" aria-label="${ph}"><option value="">${ph}</option>${
     opts.map(([a,b])=>`<option value="${esc(a)}">${esc(b)}</option>`).join("")}</select>`;
-  const btn=(c,label,tip)=>`<button type="button" class="rtb" data-cmd="${c}" title="${tip}" aria-label="${tip}">${label}</button>`;
+  const btn=(c,label,tip)=>`<button type="button" class="rtb" data-cmd="${c}" title="${tip}" aria-label="${tip}"${
+    NOTE_TOGGLES.includes(c)?' aria-pressed="false"':""}>${label}</button>`;
   const group=(name,controls)=>`<div class="rtgroup" role="group" aria-label="${name}">${controls}</div>`;
-  const preview=(cmd,label,options)=>`<details class="rt-picker">
-    <summary>${label}</summary>
-    <div class="rt-picker-options" role="group" aria-label="${label}">
-      ${options.map(([value,name,cls,style])=>`<button type="button" class="rt-preview-option ${cls}"
-        data-rt-pick="${cmd}" data-rt-value="${esc(value)}"${style?` style="font-family:${esc(style)}"`:""}>${esc(name)}</button>`).join("")}
-    </div>
+  const choice=(cmd,value,name,cls,font)=>`<button type="button" class="rt-preview-option ${cls}"
+    aria-pressed="false" data-rt-pick="${cmd}" data-rt-value="${esc(value)}"${font?` style="font-family:${esc(font)}"`:""}>${esc(name)}</button>`;
+  const preview=(cmd,label,options)=>`<details class="rt-picker" data-rt-picker="${cmd}">
+    <summary>${label}<span class="rt-current" hidden></span></summary>
+    <div class="rt-picker-options" role="group" aria-label="${label}">${options}</div>
   </details>`;
+  const headings=NOTE_STYLES.map(([value,name,cls])=>choice("formatBlock",value,name,cls)).join("");
+  const fonts=NOTE_FONT_GROUPS.map(([name,entries])=>`<div class="rt-font-group" role="group" aria-label="${name}">
+    <span aria-hidden="true">${name}</span>
+    ${entries.map(([font,stack])=>choice("fontName",stack,font,"font",stack)).join("")}
+  </div>`).join("");
   return `<div class="stack"><span id="rtLabel" class="lbl">${esc(label)}</span><div class="class-notebook">
     <div class="rtbar" role="group" aria-label="Formato del texto">
       ${group("Historial",btn("undo","↶","Deshacer") + btn("redo","↷","Rehacer"))}
       ${group("Tipografía",
-        preview("formatBlock","Estilo",NOTE_STYLES) +
-        preview("fontName","Fuente",FAM.map(([name,stack])=>[stack,name,"font",stack])) +
+        preview("formatBlock","Estilo",headings) +
+        preview("fontName","Fuente",fonts) +
         sel("size","Tamaño",RT_SIZES.map((size,index)=>[index+1,`${size} px`])))}
       ${group("Énfasis",
         btn("bold","<b>N</b>","Negrita (Ctrl+B)") + btn("italic","<i>K</i>","Cursiva (Ctrl+I)") +
@@ -1877,9 +1922,29 @@ function rtField(v,label="Notas de la clase"){
       aria-labelledby="rtLabel" data-placeholder="Escribe tus notas…">${html}</div>
     </div></div><input type="hidden" name="resumen">`;
 }
+function showNoteOption(command,value){
+  const picker=$(`.rt-picker[data-rt-picker="${command}"]`);
+  if(!picker)return;
+  const previous=picker.querySelector('button[aria-pressed="true"]');
+  const next=[...picker.querySelectorAll("button")].find(button=>button.dataset.rtValue===value);
+  if((previous||undefined)===next)return;
+  previous?.setAttribute("aria-pressed","false");
+  next?.setAttribute("aria-pressed","true");
+  const current=picker.querySelector(".rt-current");
+  current.textContent=next?.textContent||"";
+  current.hidden=!next;
+}
 function rememberNoteSelection(){
   const ed=$("#rtEd"),s=getSelection();
-  if(ed&&s.rangeCount&&ed.contains(s.anchorNode)&&ed.contains(s.focusNode))rtSel=s.getRangeAt(0).cloneRange();
+  if(!ed||!s.rangeCount||!ed.contains(s.anchorNode)||!ed.contains(s.focusNode))return;
+  rtSel=s.getRangeAt(0).cloneRange();
+  const block=document.queryCommandValue("formatBlock").toLowerCase().replace(/[<>]/g,"");
+  showNoteOption("formatBlock",`<${!block||block==="div"?"p":block}>`);
+  showNoteOption("fontName",noteFont(document.queryCommandValue("fontName")));
+  for(const button of document.querySelectorAll('.rtbar [data-cmd][aria-pressed]')){
+    const pressed=String(document.queryCommandState(button.dataset.cmd));
+    if(button.getAttribute("aria-pressed")!==pressed)button.setAttribute("aria-pressed",pressed);
+  }
 }
 document.addEventListener("selectionchange",rememberNoteSelection);
 document.addEventListener("mousedown",e=>{
