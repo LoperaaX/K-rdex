@@ -231,7 +231,59 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
 .book-top {display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .book-top h1 {font-size:clamp(2rem,4vw,3.2rem);overflow-wrap:anywhere}
 .book-back {margin-bottom:9px}
-.book-library {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:12px}
+.book-library {display:grid;gap:28px}
+.book-shelf {min-width:0}
+.book-shelf h2 {
+  display:flex;align-items:center;gap:12px;margin-bottom:13px;color:var(--muted);
+  font:600 .82rem/1.3 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:.035em
+}
+.book-shelf h2::after {content:"";flex:1;height:1px;background:var(--line)}
+.book-covers {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(10rem,100%),1fr));gap:16px}
+.book-cover {
+  --cover:#174639;--cover-shade:#102d25;--cover-detail:#8aba9e;
+  position:relative;isolation:isolate;display:grid;min-width:0;min-height:12rem;
+  padding:0 5px 6px 0;border-radius:9px 15px 15px 9px;text-align:start;
+  transition:transform .18s ease
+}
+.book-cover[data-cover-color="1"] {--cover:#294764;--cover-shade:#1d2f47;--cover-detail:#9dc5df}
+.book-cover[data-cover-color="2"] {--cover:#6c4242;--cover-shade:#48282d;--cover-detail:#f1bb9f}
+.book-cover[data-cover-color="3"] {--cover:#535435;--cover-shade:#353a24;--cover-detail:#d9d5a0}
+.book-cover[data-cover-color="4"] {--cover:#50415f;--cover-shade:#332940;--cover-detail:#c8afd9}
+.book-cover[data-cover-color="5"] {--cover:#775035;--cover-shade:#4a3327;--cover-detail:#f6ce9d}
+.book-cover[data-cover-color="6"] {--cover:#2d5357;--cover-shade:#1a373b;--cover-detail:#abd4ce}
+.book-cover::before {
+  content:"";position:absolute;inset:7px 0 0 3px;z-index:-1;
+  border:1px solid var(--cover-shade);border-radius:8px 15px 15px 8px;
+  background:repeating-linear-gradient(to bottom,#fcf9ed 0 2px,#e1d7c5 2px 3px);
+  box-shadow:0 9px 17px #28231720
+}
+.book-cover-face {
+  position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:22px;overflow:hidden;
+  container-type:inline-size;
+  padding:19px 13px 13px 23px;border-radius:8px 13px 13px 8px;color:#fffaf2;
+  background:
+    linear-gradient(90deg,#0003 0 10px,#fff3 10px 11px,transparent 11px),
+    repeating-radial-gradient(ellipse at 130% 112%,transparent 0 11px,#ffffff1c 12px 13px,transparent 14px 19px),
+    linear-gradient(154deg,var(--cover) 18%,var(--cover-shade));
+  box-shadow:inset 0 0 0 1px #ffffff26
+}
+.book-cover-title {
+  align-self:flex-start;overflow-wrap:anywhere;hyphens:auto;
+  font:400 clamp(1.1rem,15cqi,1.6rem)/1.13 var(--serif);text-wrap:pretty
+}
+.book-cover-title.compact {font-size:clamp(.96rem,12.8cqi,1.36rem)}
+.book-cover-arrow {
+  display:grid;place-items:center;align-self:flex-end;width:29px;height:29px;flex:none;border-radius:50%;
+  border:1px solid var(--cover-detail);background:var(--cover-shade);color:#fffaf2;font-size:15px
+}
+@media(hover:hover){.book-cover:hover {transform:translateY(-4px)}}
+.book-cover:focus-visible {outline-offset:4px}
+@media(max-width:520px){
+  .book-covers {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .book-library {gap:23px}
+  .book-cover {min-height:10.75rem}
+  .book-cover-face {padding:15px 11px 11px 18px}
+}
 .book-workspace {display:grid;grid-template-columns:minmax(8rem,.7fr) minmax(9rem,1fr) minmax(0,3fr);gap:12px;align-items:start}
 .book-index {min-width:0;border:1px solid var(--line);border-radius:13px;padding:9px;background:var(--panel)}
 .book-index header {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
@@ -249,8 +301,6 @@ progress {width:100%;height:9px;accent-color:var(--accent)}
 .book-choice[aria-current="true"] {border-color:var(--accent-border);background:var(--accent-soft);font-weight:600}
 .book-choice:hover {background:var(--accent-soft)}
 .book-choice small {font-size:11px;font-weight:400}
-.book-library .book-choice {min-height:70px;padding:12px;background:var(--card);border-color:var(--line)}
-.book-library .book-choice:hover {border-color:var(--accent-border);background:var(--accent-soft)}
 .book-sheet .class-note-paper {min-height:19rem}
 .book-sheet h2 {overflow-wrap:anywhere}
 @media(max-width:1023px){

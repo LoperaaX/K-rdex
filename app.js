@@ -924,17 +924,30 @@ function notebookChoice(type,id,title,selected,detail=""){
   return `<button type="button" class="book-choice" data-book-${type}="${esc(id)}"${selected?' aria-current="true"':""}>
     <span>${esc(title)}</span>${detail?`<small>${esc(detail)}</small>`:""}</button>`;
 }
+function notebookLibrary(){
+  const groups=semGroups();
+  return `<section class="book-view">
+    <header class="book-top"><h1>Cuadernos</h1>
+      ${groups.length?action("subject","+ Nueva materia","pill-btn"):""}</header>
+    ${groups.length?`<nav class="book-library" aria-label="Cuadernos por materia">
+      ${groups.map(([semester,matters],i)=>`<section class="book-shelf" aria-labelledby="book-shelf-${i}">
+        <h2 id="book-shelf-${i}">${esc(semester)}</h2>
+        <div class="book-covers">${matters.map(matter=>{
+          const color=[...uid(matter.id)].reduce((hash,char)=>(hash*31+char.charCodeAt(0))%7,0);
+          const compact=matter.nombre.split(/\s+/).some(word=>word.length>=13);
+          return `<button type="button" class="book-cover" data-cover-color="${color}" data-book-matter="${esc(matter.id)}">
+            <span class="book-cover-face"><span class="book-cover-title${compact?" compact":""}">${esc(matter.nombre)}</span>
+              <span class="book-cover-arrow" aria-hidden="true">↗</span></span>
+          </button>`;
+        }).join("")}</div>
+      </section>`).join("")}</nav>`:
+      S.pending.has("materia")?'<p class="muted">Cargando materias…</p>':
+        `<div class="box"><p>Crea una materia para abrir su cuaderno.</p><div>${action("subject","Nueva materia")}</div></div>`}
+  </section>`;
+}
 function notebookHome(){
   const matter=find("materia",S.group);
-  if(!matter){
-    const matters=S.data.materia.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre,"es"));
-    return `<section class="book-view"><header class="book-top"><h1>Cuadernos</h1></header>
-      ${matters.length?`<nav class="book-library" aria-label="Cuadernos por materia">
-        ${matters.map(m=>notebookChoice("matter",m.id,m.nombre,false,m.semestre)).join("")}</nav>`:
-        S.pending.has("materia")?'<p class="muted">Cargando materias…</p>':
-          `<div class="box"><p>Crea una materia para abrir su cuaderno.</p><div>${action("subject","Nueva materia")}</div></div>`}
-      </section>`;
-  }
+  if(!matter)return notebookLibrary();
   const sections=bookSections(), classes=classesByDate(), ready=bookReady();
   const {section,pages,archive,page}=notebookSelection(sections,classes);
   const waiting=notebookTables.some(k=>S.pending.has(k));
