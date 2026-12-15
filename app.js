@@ -17,7 +17,7 @@ const notebookTables=["seccion","pagina"];
 const types = {plantilla:"Plantillas", proceso:"Procesos", nota:"Aprendizajes"};
 const singular = {plantilla:"Plantilla", proceso:"Proceso", nota:"Aprendizaje"};
 const states = {pendiente:"Pendiente", en_proceso:"En progreso", completada:"Completada"};
-const uniViews = {resumen:"Resumen", cuaderno:"Cuadernos", clase:"Clases", actividad:"Actividades", evaluacion:"Evaluaciones", calendario:"Calendario"};
+const uniViews = {resumen:"Resumen", cuaderno:"Cuadernos", actividad:"Actividades", evaluacion:"Evaluaciones", calendario:"Calendario"};
 const personalViews = {all:"Todo", fijadas:"Fijadas", mantenimiento:"Mi moto"};
 const serviceIntervals = {dias:["día","días"], semanas:["semana","semanas"], meses:["mes","meses"]};
 const recurringServices = {
@@ -388,7 +388,7 @@ function renderSide(){
   $("#spaceSubtitle").textContent = {soporte:"Soporte Técnico", uni:"Universidad", personal:"Uso Personal"}[S.space];
   const records = isPersonal() ? S.data.personal : S.data.soporte;
   const counts = isUni()
-    ? {clase:S.data.clase.length, actividad:S.data.tarea.filter(r => r.tipo === "actividad").length,
+    ? {actividad:S.data.tarea.filter(r => r.tipo === "actividad").length,
       evaluacion:S.data.tarea.filter(r => r.tipo === "evaluacion").length}
     : {all:records.length, fijadas:records.filter(r => r.fijado).length,
       ...Object.fromEntries(Object.keys(types).map(kind => [kind, records.filter(r => r.tipo === kind).length]))};
@@ -423,7 +423,7 @@ function visibleTables(){
 }
 function renderList(){
   const views=isUni()?uniViews:isPersonal()?personalViews:{all:"Todo",fijadas:"Fijadas",...types};
-  $("#listTitle").textContent=isMotoView()?"Historial de mantenimiento":views[S.view]||"Entradas";
+  $("#listTitle").textContent=isMotoView()?"Historial de mantenimiento":isUni()&&S.view==="clase"?"Clases":views[S.view]||"Entradas";
   $("#newBtn").textContent=isMotoView()?"+ Registrar mantenimiento":!isUni()?(!isPersonal()&&S.view==="nota"?"+ Nuevo aprendizaje":"+ Nueva entrada"):
     S.view==="calendario"||S.view==="actividad"?"+ Nueva actividad":
     S.view==="evaluacion"?"+ Nueva evaluación":"+ Nueva clase";
@@ -825,12 +825,7 @@ function uniHome() {
       ${matter ? scheduleSummary(matter) : ""}
 
       <!-- KPIs Académicos -->
-      <div class="uni-stats grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <button data-view="clase" class="uni-stat glass-box glass-box-interactive p-5 text-left">
-          ${universityIcon("clase","uni-stat-icon")}
-          <b class="font-serif-editorial text-4xl block" style="color: var(--accent);">${classes.length}</b>
-          <span class="text-xs font-medium text-zinc-300">Clases</span>
-        </button>
+      <div class="uni-stats grid grid-cols-1 md:grid-cols-2 gap-3.5">
         <button data-view="actividad" class="uni-stat glass-box glass-box-interactive p-5 text-left">
           ${universityIcon("actividad","uni-stat-icon")}
           <b class="font-serif-editorial text-4xl block" style="color: var(--accent);">${tasks.filter(t => t.tipo === "actividad").length}</b>
