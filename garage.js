@@ -13,17 +13,17 @@ const garage=(()=>{
     shop:["Kit de arrastre","Llanta delantera","Llanta trasera","Cauchos","Freno delantero","Freno trasero","Aceite","Filtro de aceite","Filtro de aire","Bujía","Batería","Repuesto","Accesorio","Equipo","Otro"]
   };
   const priorities=["Alta","Media","Baja"];
-  const api={tab:"home",raw:[],reset,split,nav,body,bind,badge};
+  const api={tab:"home",raw:[],installations:[],editor,installationDetail,reset,split,nav,body,bind,badge};
   let items=[],period="",urls=[];
   function release(){urls.forEach(url=>URL.revokeObjectURL(url));urls=[]}
-  function reset(){partFilter="all";release();document.getElementById("garageEditor").replaceChildren();api.tab="home";api.raw=[];items=[];period=""}
+  function reset(){partFilter="all";release();document.getElementById("garageEditor").replaceChildren();api.tab="home";api.raw=[];api.installations=[];items=[];period=""}
   function split(rows){
     api.raw=[];items=[];
-    return rows.filter(row=>{
+    const notes=rows.filter(row=>{
       if(row.categoria!==marker)return true;
       try{
         const data=JSON.parse(row.contenido);
-        if(!Object.hasOwn(labels,data.kind)||typeof data.title!=="string")return true;
+        if((data.kind!=="shopCategory"&&!Object.hasOwn(labels,data.kind))||typeof data.title!=="string")return true;
         if(["fuel","trip","money","service"].includes(data.kind)&&!/^\d{4}-\d{2}-\d{2}$/.test(data.date))return true;
         if(data.kind==="docs"&&typeof data.due!=="string")return true;
         if(data.kind==="shop"&&(!["Sí","No"].includes(data.done)||(data.done==="Sí"&&!data.date)))return true;
@@ -33,6 +33,13 @@ const garage=(()=>{
         return false;
       }catch{return true}
     });
+    // History is a projection of purchases. No second write, cost or reminder.
+    api.installations=get("shop").filter(r=>r.installed&&typeof r.installed==="string").map(part=>({
+      id:"shop-"+part.id,part,titulo:"Instalación · "+part.title,fecha:part.installed,
+      created_at:part.installed+"T00:00:00Z",km:part.startKm,categoria:part.type,
+      contenido:[part.brand,part.workshop,part.note,"Compras"].filter(Boolean).join(" · ")
+    }));
+    return notes;
   }
   const get=k=>items.filter(x=>x.kind===k);
   const sum=(rows,key)=>rows.reduce((s,r)=>s+Number(r[key]||0),0);
@@ -90,6 +97,7 @@ const garage=(()=>{
     }
     const seen=new Set();
     for(const r of maintenanceHistory()){
+      if(r.part)continue;
       if(r.seguimiento&&latestRecurringService(r.seguimiento)?.id!==r.id)continue;
       const key=r.seguimiento||norm(r.titulo);
       if(seen.has(key))continue;
@@ -167,7 +175,10 @@ const garage=(()=>{
       ${hint(km(used)+" de "+km(r.life)+" · Cambio previsto a los "+km(target))}
     </div>`;
   }
-  function partCard(r){
+  function installationDetail(r){
+    return hint("Vinculado a Compras. El precio y la mano de obra ya se incluyen en Finanzas.")+partCard(r.part,true);
+  }
+  function partCard(r,history=false){
     const phase=stepOf(r);
     const details=[
       ["Marca / referencia",r.brand],["Presupuesto",r.budget!=null&&cop(r.budget)],["Prioridad",!phase&&r.priority],
@@ -178,11 +189,11 @@ const garage=(()=>{
       ["Retiro",r.removed&&dateText(r.removed)],["Km al retirar",r.removed&&km(r.endKm)]
     ].filter(([,v])=>v);
     return `<article class="glass-box g-card part-card">
-      <div class="g-line"><div>${hint([phases[phase],r.type!==r.title&&r.type].filter(Boolean).join(" · "))}<h3>${esc(r.title)}</h3></div>${editBtn(r)}</div>
+      <div class="g-line"><div>${hint([phases[phase],r.type!==r.title&&r.type].filter(Boolean).join(" · "))}<h3>${esc(r.title)}</h3></div>${history?"":editBtn(r)}</div>
       ${phase>=2?partLife(r):""}
       <dl class="g-info">${details.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
       ${r.note?hint(r.note):""}
-      <div class="g-line">${phase<3?button(`data-advance="${esc(r.id)}"`,["Registrar compra","Registrar instalación","Registrar retiro"][phase],phase<2):""}
+      <div class="g-line">${!history&&phase<3?button(`data-advance="${esc(r.id)}"`,["Registrar compra","Registrar instalación","Registrar retiro"][phase],phase<2):""}
       ${extLink(r.link,"Ver enlace")}</div></article>`;
   }
   function purchases(rows){
@@ -198,7 +209,7 @@ const garage=(()=>{
     }).join("");
     const content=[2,1,0,3].map(i=>{
       if(!groups[i].length||(partFilter!=="all"&&partFilter!==String(i)))return "";
-      return `<h3 class="font-serif-editorial text-2xl">${titles[i]}</h3><div class="g-grid part-grid">${groups[i].map(partCard).join("")}</div>`;
+      return `<h3 class="font-serif-editorial text-2xl">${titles[i]}</h3><div class="g-grid part-grid">${groups[i].map(r=>partCard(r)).join("")}</div>`;
     }).join("");
     return metrics([["Presupuesto pendiente",cop(sum(groups[0],"budget"))],["Compras realizadas",cop(sum(rows.filter(r=>stepOf(r)>0),"cost"))],["Mano de obra",cop(sum(rows,"labor"))]])+
       `<div class="g-line">${hint("Odómetro actual · "+km(S.data.moto[0]?.km_actual))}${go("home","Ir al odómetro")}</div>
@@ -218,11 +229,28 @@ const garage=(()=>{
       ${num("life","Vida útil estimada (km)","placeholder=10000")}${num("labor","Mano de obra adicional (COP)")}
       </div><output class="g-hint" aria-live="polite"></output>${input("workshop","Taller")}</fieldset>
       <fieldset data-step="3"><legend>Retiro</legend><div class="grid2">${date("removed","Fecha de retiro")}${num("endKm","Odómetro al retirar (km)","",advance?S.data.moto[0]?.km_actual:"")}</div></fieldset>
-      <div class="part-help">${hint("Finanzas suma el precio en la fecha de compra y la mano de obra en la de instalación. Evita repetir esos valores en Mantenimiento.")}</div>`;
+      <div class="part-help">${hint("Al instalar, la compra aparece automáticamente en el historial de mantenimiento. Finanzas cuenta el precio y la mano de obra una sola vez, cada uno en su fecha.")}</div>`;
+  }
+  function categories(){
+    return [...types.shop,...unique([...get("shopCategory").map(c=>c.title),...get("shop").map(r=>r.type)].filter(t=>typeof t==="string"&&!types.shop.includes(t)))];
+  }
+  function categoryFields(r){
+    const choices=categories().map(t=>option(t,t,r.type)).join("")+'<option value="">+ Crear categoría</option>';
+    return selectField("type","Categoría",choices)+
+      '<label class="field" hidden><span>Nueva categoría</span><input name="customType" maxlength="80" placeholder="Ej. Rodamientos" disabled required><small class="muted">Se guardará para tus próximas compras.</small></label>';
+  }
+  async function ensureCategory(title,epoch){
+    const existing=categories().find(t=>norm(t)===norm(title));
+    if(existing)return existing;
+    const data={kind:"shopCategory",title};
+    const row=await saveRow("personal",null,{categoria:marker,titulo:title,contenido:JSON.stringify(data),pasos:[]});
+    if(epoch===S.epoch)split([row,...api.raw]);
+    return title;
   }
   function partForm(form){
     const f=form.elements;
     function update(){
+      f.customType.disabled=f.customType.parentElement.hidden=!!f.type.value;
       const phase=phases.indexOf(f.stage.value);
       for(const group of form.querySelectorAll("[data-step]")){
         group.disabled=group.hidden=phase<Number(group.dataset.step);
@@ -331,7 +359,7 @@ const garage=(()=>{
     const num=(key,label,attrs="",fallback="")=>input(key,label,"number","min=0 max=2147483647 "+attrs,fallback);
     const pick=(key,label,options,defaultVal)=>selectField(key,label,options.map(v=>option(v,v,r[key]??defaultVal)).join(""));
     const yes=["No","Sí"];
-    let fields=types[k]?pick("type","Categoría",types[k]):"";
+    let fields=k==="shop"?categoryFields(r):types[k]?pick("type","Categoría",types[k]):"";
     if(k!=="fuel")fields+=input("title",k==="profile"?"Nombre de la moto":k==="trip"?"Ruta · origen y destino":types[k]?"Nombre opcional":"Nombre","text",types[k]?"":"required");
     if(k==="profile")fields+=input("brand","Marca")+input("model","Modelo y año")+input("plate","Placa")+num("cc","Cilindraje (cc)")+input("color","Color");
     if(["fuel","money","service","trip"].includes(k))fields+=input("date","Fecha","date","max="+now+" required",now);
@@ -353,7 +381,7 @@ const garage=(()=>{
     if(k==="shop")partForm(form);
     dlg.oncancel=e=>{if(S.writing)e.preventDefault()};
     form.querySelector("[data-cancel]").onclick=()=>dlg.close();
-    if(r.id)form.querySelector("[data-remove]").onclick=()=>{if(confirm("¿Eliminar este registro de Mi moto?"))persist(r,form,true)};
+    if(r.id)form.querySelector("[data-remove]").onclick=()=>{if(confirm(r.installed?"¿Eliminar la compra, su instalación del historial y sus gastos?":"¿Eliminar este registro de Mi moto?"))persist(r,form,true)};
     form.onsubmit=e=>{e.preventDefault();persist(r,form,false)};
     dlg.showModal();dlg.scrollTop=0;
   }
@@ -363,6 +391,12 @@ const garage=(()=>{
       if(el.matches(":disabled")||!el.name||el.type==="file"||el.type==="checkbox")continue;
       const v=el.value.trim();
       if(v)x[el.name]=el.type==="number"?Number(v):v;
+    }
+    if(kind==="shop"&&!x.type){
+      const name=(x.customType||"").replace(/\s+/g," ");
+      if(!name)throw Error("Escribe la nueva categoría.");
+      x.type=categories().find(t=>norm(t)===norm(name))||name;
+      delete x.customType;
     }
     x.title=x.title||x.type||(kind==="fuel"?"Tanqueada":"");
     if(!x.title)throw Error("Escribe un nombre.");
@@ -393,6 +427,10 @@ const garage=(()=>{
         if(error)throw error;
       }else{
         next=values(r,form);
+        if(next.kind==="shop"&&!form.elements.type.value){
+          next.type=await ensureCategory(next.type,epoch);
+          if(epoch!==S.epoch)return;
+        }
         const file=form.elements.image?.files[0];
         if(file){
           if(!receiptTypes.includes(file.type)||!file.size||file.size>5242880)throw Error("Elige una foto JPG, PNG o WebP de hasta 5 MB.");
@@ -408,8 +446,11 @@ const garage=(()=>{
       uploaded=null;
       const remaining=api.raw.filter(row=>row.id!==r.id);
       split(saved?[saved,...remaining]:remaining);
-      if(r.kind==="shop")partFilter="all";
-      dlg.close();render();toast(remove?"Registro eliminado.":"Guardado en Mi moto.");
+      if(r.kind==="shop"){
+        partFilter="all";
+        if(S.selected?.k==="mantenimiento"&&S.selected.id==="shop-"+r.id&&!next?.installed)clearSelection();
+      }
+      dlg.close();render();toast(remove?"Registro eliminado.":next?.installed&&!r.installed?"Instalación añadida al historial de mantenimiento.":"Guardado en Mi moto.");
       if(r.photo?.startsWith(owner+"/garage-")&&r.photo!==next?.photo&&!items.some(x=>x.photo===r.photo)){
         const {error}=await bucket.remove([r.photo]);
         if(error)toast("Registro actualizado. No se pudo retirar la foto anterior.");

@@ -46,7 +46,8 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const uid = v => String(v ?? "");
-const find = (k,id) => S.data[k].find(x => uid(x.id)===uid(id));
+const find = (k,id) => k==="mantenimiento"&&uid(id).startsWith("shop-")?
+  garage.installations.find(x=>x.id===uid(id)):S.data[k].find(x => uid(x.id)===uid(id));
 const current = () => S.selected && find(S.selected.k,S.selected.id);
 const isUni = () => S.space==="uni";
 const isPersonal = () => S.space==="personal";
@@ -211,7 +212,8 @@ function listTable(){
 let listCache;
 function baseEntries(){
   const source=S.data[listTable()], lessons=isMatterSummary()?S.data.clase:null;
-  if(listCache?.source===source&&listCache.lessons===lessons&&listCache.view===S.view&&listCache.group===S.group)
+  const installations=isMotoView()?garage.installations:null;
+  if(listCache?.source===source&&listCache.installations===installations&&listCache.lessons===lessons&&listCache.view===S.view&&listCache.group===S.group)
     return listCache.rows;
   let rows;
   if(isMotoView()){
@@ -235,7 +237,7 @@ function baseEntries(){
       .sort((a,b)=>(a.fecha||"9999").localeCompare(b.fecha||"9999")).map(r=>["tarea",r]);
   }
   if(lessons)rows=rows.concat(classesByDate().map(r=>["clase",r]));
-  listCache={source,lessons,view:S.view,group:S.group,rows};
+  listCache={source,installations,lessons,view:S.view,group:S.group,rows};
   return rows;
 }
 function entries(){
@@ -446,7 +448,7 @@ function renderList(){
 function renderListRows(){
   const split=isMatterSummary();
   const l=entries();
-  const loading=S.pending.has(listTable())||(split&&S.pending.has("clase"));
+  const loading=S.pending.has(listTable())||(isMotoView()&&S.pending.has("personal"))||(split&&S.pending.has("clase"));
   $("#listCount").textContent=loading?"Cargando…":`${l.length} ${l.length===1?"registro":"registros"}`;
   const items=$("#items");
   items.classList.toggle("matter-summary-list",split);
@@ -1207,10 +1209,11 @@ function refreshToday(key){
   if(S.errors[key])$("#today-errors").innerHTML=loadAlert();
 }
 function maintenanceHistory(){
-  return [...S.data.mantenimiento].sort((a,b)=>(b.fecha||b.created_at.slice(0,10)).localeCompare(a.fecha||a.created_at.slice(0,10))||
+  return [...S.data.mantenimiento,...garage.installations].sort((a,b)=>(b.fecha||b.created_at.slice(0,10)).localeCompare(a.fecha||a.created_at.slice(0,10))||
     b.created_at.localeCompare(a.created_at));
 }
 function maintenanceMeta(r){
+  if(r.part)return "Compras · "+dateText(r.fecha)+" · "+formatKm(r.km)+" km";
   if(r.programado)return ["Programado",r.fecha?dateText(r.fecha):"",formatKm(r.km)+" km"].filter(Boolean).join(" · ");
   return [dateText(r.fecha),r.km==null?"":formatKm(r.km)+" km"].filter(Boolean).join(" · ");
 }
@@ -1385,6 +1388,7 @@ async function saveMotoOdometer(e){
   }
 }
 function maintenanceDetail(r){
+  if(r.part)return garage.installationDetail(r);
   if(r.programado)return `<section class="glass-box p-5 space-y-3">
     <h2 class="eyebrow">Cambio programado</h2>
     <p>${esc(r.contenido)}</p>
@@ -1673,7 +1677,7 @@ function renderDetail(){
         ${pin ? action("pin", r.fijado ? "◆ Desfijar (P)" : "Fijar (P)", "pill-btn text-xs") : ""}
         ${pin && !process && r.contenido ? action("copy", copyLabel, "pill-btn pill-primary text-xs") : ""}
         ${k === "soporte" && r.tipo === "plantilla" && r.cierre ? action("copyend", "Copiar cierre (Shift+C)", "pill-btn text-xs") : ""}
-        ${action("edit", r.programado?"Editar programación":"Editar")}${action("delete", "Borrar", "btn danger")}
+        ${r.part?action("edit","Editar compra"):action("edit", r.programado?"Editar programación":"Editar")+action("delete", "Borrar", "btn danger")}
       </div>
       ${k === "mantenimiento" ? maintenanceDetail(r) : k === "personal" ? personalDetail(r) : k === "soporte" ? supportDetail(r) : academicDetail(k,r)}
     </article>`;
@@ -2008,6 +2012,7 @@ form.addEventListener("click",e=>{
   }
 });
 function edit(k,r=null,preset={}){
+  if(k==="mantenimiento"&&r?.part)return garage.editor(r.part);
   const requiredTables=k==="tarea"?["tarea","materia","clase"]:k==="clase"?["clase","materia"]:
     k==="horario"||k==="carpeta"?["materia"]:k==="mantenimiento"?["mantenimiento","moto"]:k==="moto"?["moto","rodaje"]:[k];
   if(S.writing||requiredTables.some(key=>S.pending.has(key)))return toast("Espera a que termine la operación.");
@@ -2355,6 +2360,7 @@ async function updateCurrent(v){
 }
 async function removeCurrent(){
   const r=current(),k=S.selected?.k;
+  if(r?.part)return toast("Usa Editar compra para gestionar esta instalación.");
   if(!r||S.writing)return;
   if(S.pending.has(k)||(k==="clase"&&S.pending.has("tarea")))return toast("Espera a que cargue esta sección.");
   if(k==="clase"&&S.data.tarea.some(a=>a.clase_id===r.id))
@@ -2382,7 +2388,7 @@ function renderResults(){
   const words=queryWords($("#pq").value),keys=searchTables();
   const results=[];
   for(const k of keys){
-    for(const r of S.data[k]){
+    for(const r of k==="mantenimiento"?maintenanceHistory():S.data[k]){
       if(k==="pagina"&&!find("seccion",r.seccion_id))continue;
       if(matches(k,r,words))results.push(rowHtml(k,r));
       if(results.length===60)break;
@@ -2710,7 +2716,7 @@ function recordMenuActions(target){
   const {open:kind,id}=target.dataset;
   const record=find(kind,id);
   if(!record)return [];
-  const actions=[["Abrir",()=>openRecord(kind,id,true)],["Editar",()=>edit(kind,record)]];
+  const actions=[["Abrir",()=>openRecord(kind,id,true)],[record.part?"Editar compra":"Editar",()=>edit(kind,record)]];
   if(kind==="soporte"||kind==="personal"){
     actions.push([record.fijado?"Desfijar":"Fijar",()=>saveDashboardRecord(kind,record,{fijado:!record.fijado})]);
   }

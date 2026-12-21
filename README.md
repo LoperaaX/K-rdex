@@ -77,3 +77,7 @@ La ampliación utiliza registros de `kx_personal` con categoría reservada `Kár
 En **Mi moto → Compras**, registra una pieza por ficha. Puedes empezar en Por comprar, Comprado o Instalado. Los registros anteriores conservan el estado pendiente o comprado. El precio cuenta en Finanzas el día de la compra y la mano de obra adicional el día de la instalación. Evita duplicar estos gastos en Mantenimiento.
 
 La meta suma el odómetro al instalar y la duración estimada que introduzcas. El resumen destaca las piezas a las que les quedan 500 km o menos según el odómetro de la moto. Registra el retiro al sustituir la pieza para cerrar el aviso y guardar la duración real. Crea otra ficha para el repuesto nuevo.
+
+Las instalaciones aparecen en el historial de Mantenimiento con la marca Compras, incluso si ya se retiró el repuesto. La ficha se genera al leer la compra. Editar compra modifica el registro original y no crea otro gasto ni aviso. Volver al estado Comprado retira la instalación del historial. Los mantenimientos manuales existentes se conservan.
+
+En Categoría, elige **+ Crear categoría** y escribe el nombre. Al guardar, queda disponible en la cuenta incluso si luego eliminas esa compra. El respaldo incluye las categorías personalizadas.
