@@ -71,3 +71,9 @@ En **Personal → Mi moto**, el resumen reúne el odómetro, los servicios y los
 - **Mantenimiento** conserva el historial previo y añade revisiones por componente. Al registrar una nueva revisión del mismo componente se reemplaza el aviso anterior. **Documentos** y **Recordatorios** admiten plazos propios.
 
 La ampliación utiliza registros de `kx_personal` con categoría reservada `Kárdex · Mi moto · v1`. Se separan al cargar y se reincorporan al exportar. Las imágenes se guardan en el depósito privado de moto con prefijo de usuario y nombre `garage-UUID`. El respaldo JSON contiene sus rutas, no los archivos. No se necesitan nuevas migraciones si ya está instalada la bitácora.
+
+### Compras y vida útil
+
+En **Mi moto → Compras**, registra una pieza por ficha. Puedes empezar en Por comprar, Comprado o Instalado. Los registros anteriores conservan el estado pendiente o comprado. El precio cuenta en Finanzas el día de la compra y la mano de obra adicional el día de la instalación. Evita duplicar estos gastos en Mantenimiento.
+
+La meta suma el odómetro al instalar y la duración estimada que introduzcas. El resumen destaca las piezas a las que les quedan 500 km o menos según el odómetro de la moto. Registra el retiro al sustituir la pieza para cerrar el aviso y guardar la duración real. Crea otra ficha para el repuesto nuevo.

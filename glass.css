@@ -814,3 +814,18 @@ dialog::backdrop {
   .g-metrics dd {font-size:1.35rem}
   #garageEditor input,#garageEditor select {font-size:1rem}
 }
+
+/* Seguimiento de compras */
+.part-filters {display:flex;flex-wrap:wrap;gap:.45rem}
+.part-filters button {min-height:2.4rem}
+.part-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))}
+.part-card .g-info {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:.7rem}
+.part-life {padding-block:.8rem;border-block:1px solid var(--line);font-size:.88rem}
+.part-life .moto-service-progress {margin-block:.6rem}
+.part-life[data-due] strong {color:light-dark(#a12d22,#ff9e8e)}
+.part-life[data-due] .moto-service-progress span {background:light-dark(#a12d22,#ff9e8e)}
+#garageEditor :is([data-step],.part-help) {grid-column:1/-1;min-width:0}
+#garageEditor [data-step] {border-top:1px solid var(--line);padding-block:.4rem}
+#garageEditor [data-step] legend {color:var(--accent);font-weight:600;padding-right:.8rem}
+#garageEditor [data-step] output {display:block;margin-block:.65rem;color:var(--accent)}
+#garageEditor [data-step]>.field {margin-top:.5rem}

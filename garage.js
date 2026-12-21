@@ -3,20 +3,20 @@
 const garage=(()=>{
   const marker="Kárdex · Mi moto · v1";
   const tabs={home:"Resumen",profile:"Garaje",fuel:"Combustible",money:"Finanzas",docs:"Documentos",
-    service:"Mantenimiento",shop:"Por comprar",trip:"Viajes",stats:"Estadísticas",alerts:"Recordatorios"};
+    service:"Mantenimiento",shop:"Compras",trip:"Viajes",stats:"Estadísticas",alerts:"Recordatorios"};
   const labels={profile:"Ficha técnica",fuel:"Tanqueada",money:"Gasto",docs:"Documento",service:"Revisión",
     shop:"Compra",trip:"Viaje",alerts:"Recordatorio"};
   const types={
     docs:["SOAT","Revisión tecnomecánica","Impuesto vehicular","Seguro","Otro"],
     service:["Llanta delantera","Llanta trasera","Frenos","Cadena","Bujía","Batería","Otro"],
     money:["Parqueadero","Peajes","Lavado","Seguro","Impuestos","Otro"],
-    shop:["Repuesto","Accesorio","Equipo","Otro"]
+    shop:["Kit de arrastre","Llanta delantera","Llanta trasera","Cauchos","Freno delantero","Freno trasero","Aceite","Filtro de aceite","Filtro de aire","Bujía","Batería","Repuesto","Accesorio","Equipo","Otro"]
   };
   const priorities=["Alta","Media","Baja"];
   const api={tab:"home",raw:[],reset,split,nav,body,bind,badge};
   let items=[],period="",urls=[];
   function release(){urls.forEach(url=>URL.revokeObjectURL(url));urls=[]}
-  function reset(){release();document.getElementById("garageEditor").replaceChildren();api.tab="home";api.raw=[];items=[];period=""}
+  function reset(){partFilter="all";release();document.getElementById("garageEditor").replaceChildren();api.tab="home";api.raw=[];items=[];period=""}
   function split(rows){
     api.raw=[];items=[];
     return rows.filter(row=>{
@@ -67,6 +67,9 @@ const garage=(()=>{
   function ledger(){
     const costs=items.filter(r=>["fuel","money","trip","service","shop"].includes(r.kind)&&r.cost&&
       (r.kind!=="shop"||r.done==="Sí")).map(r=>({...r,category:tabs[r.kind]}));
+    for(const r of get("shop")){
+      if(r.installed&&r.labor)costs.push({...r,category:"Instalación",type:"Mano de obra",title:"Instalación · "+r.title,date:r.installed,cost:r.labor});
+    }
     for(const r of S.data.mantenimiento){
       if(!r.programado&&r.costo!=null)costs.push({title:r.titulo,category:"Mantenimiento",
         date:r.fecha||r.created_at.slice(0,10),cost:r.costo,source:r.id});
@@ -76,6 +79,9 @@ const garage=(()=>{
   function reminders(){
     const now=bikeDay(),current=S.data.moto[0]?.km_actual;
     const all=items.filter(r=>["docs","alerts","service"].includes(r.kind)&&(r.due||r.target!=null)&&r.done!=="Sí");
+    for(const r of get("shop")){
+      if(stepOf(r)===2)all.push({...r,target:changeAt(r),title:"Cambio previsto · "+r.title});
+    }
     const reviewed=new Set();
     for(const r of get("service").sort((a,b)=>b.date.localeCompare(a.date)||(b.odo||0)-(a.odo||0))){
       const key=r.type==="Otro"?r.title:r.type;
@@ -94,7 +100,7 @@ const garage=(()=>{
     }
     return all.map(r=>{
       const days=r.due?(Date.parse(r.due)-Date.parse(now))/86400000:Infinity;
-      const left=r.target!=null&&current!=null?r.target-current:Infinity;
+      const left=r.target!=null&&current!=null&&!(r.kind==="shop"&&current<r.startKm)?r.target-current:Infinity;
       const rank=Math.min(days/30,left/500);
       const detail=[r.due&&dateText(r.due),r.target!=null&&km(r.target),
         Number.isFinite(left)?left<0?km(-left)+" de atraso":left===0?"Toca ahora":"Faltan "+km(left):r.target!=null?"Actualiza el odómetro":"",
@@ -143,13 +149,116 @@ const garage=(()=>{
       (rows.length?chart("Distribución",unique(rows.map(r=>r.type||r.category)).map(c=>[c,sum(rows.filter(r=>(r.type||r.category)===c),"cost")]),cop):"")+
       `<section class="glass-box g-card">${rows.map(r=>`<div class="g-line"><div><strong>${esc(r.title)} · ${cop(r.cost)}</strong>${hint(dateText(r.date)+" · "+r.category)}</div>${openBtn(r)}</div>`).join("")||hint("Aún no hay gastos este mes.")}</section>`;
   }
+  const phases=["Por comprar","Comprado","Instalado","Retirado"];
+  const stepOf=r=>r.removed?3:r.installed?2:r.done==="Sí"?1:0;
+  const changeAt=r=>Number(r.startKm)+Number(r.life);
+  let partFilter="all";
+  function partLife(r){
+    const current=r.removed?r.endKm:S.data.moto[0]?.km_actual;
+    const target=changeAt(r);
+    const goal=hint("Vida estimada de "+km(r.life)+" · Cambio a los "+km(target));
+    if(current==null||current<r.startKm)return goal+hint("Actualiza el odómetro en Resumen para calcular el uso.");
+    const used=current-r.startKm,left=target-current;
+    const pct=Math.floor(used*100/r.life);
+    const status=r.removed?"Duró "+km(used):left<0?"Meta superada por "+km(-left):left===0?"Llegaste al kilometraje previsto":"Quedan "+km(left);
+    return `<div class="part-life" ${left<=0&&!r.removed?"data-due":""}>
+      <div class="g-line"><strong>${status}</strong><span>${pct}% usado</span></div>
+      <div class="moto-service-progress"><span style="width:${Math.min(100,pct)}%"></span></div>
+      ${hint(km(used)+" de "+km(r.life)+" · Cambio previsto a los "+km(target))}
+    </div>`;
+  }
+  function partCard(r){
+    const phase=stepOf(r);
+    const details=[
+      ["Marca / referencia",r.brand],["Presupuesto",r.budget!=null&&cop(r.budget)],["Prioridad",!phase&&r.priority],
+      ["Compra",phase>0&&dateText(r.date)],["Precio",phase>0&&cop(r.cost)],["Tienda",r.store],
+      ["Instalación",r.installed&&dateText(r.installed)],["Km al instalar",r.installed&&km(r.startKm)],
+      ["Taller",r.workshop],["Mano de obra",r.labor!=null&&cop(r.labor)],
+      ["Total",r.labor!=null&&cop(Number(r.cost)+Number(r.labor))],
+      ["Retiro",r.removed&&dateText(r.removed)],["Km al retirar",r.removed&&km(r.endKm)]
+    ].filter(([,v])=>v);
+    return `<article class="glass-box g-card part-card">
+      <div class="g-line"><div>${hint([phases[phase],r.type!==r.title&&r.type].filter(Boolean).join(" · "))}<h3>${esc(r.title)}</h3></div>${editBtn(r)}</div>
+      ${phase>=2?partLife(r):""}
+      <dl class="g-info">${details.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+      ${r.note?hint(r.note):""}
+      <div class="g-line">${phase<3?button(`data-advance="${esc(r.id)}"`,["Registrar compra","Registrar instalación","Registrar retiro"][phase],phase<2):""}
+      ${extLink(r.link,"Ver enlace")}</div></article>`;
+  }
+  function purchases(rows){
+    const groups=phases.map((_,i)=>rows.filter(r=>stepOf(r)===i));
+    groups[0].sort((a,b)=>priorities.indexOf(a.priority)-priorities.indexOf(b.priority));
+    groups[1].sort((a,b)=>b.date.localeCompare(a.date));
+    groups[2].sort((a,b)=>changeAt(a)-changeAt(b));
+    groups[3].sort((a,b)=>b.removed.localeCompare(a.removed));
+    const titles=["Por comprar","Comprado","Instalado","Historial de retiros"];
+    const filters=["Todas",...titles].map((label,i)=>{
+      const value=i?String(i-1):"all",active=partFilter===value;
+      return button(`data-phase="${value}" aria-pressed="${active}"`,label+" · "+(i?groups[i-1].length:rows.length),active);
+    }).join("");
+    const content=[2,1,0,3].map(i=>{
+      if(!groups[i].length||(partFilter!=="all"&&partFilter!==String(i)))return "";
+      return `<h3 class="font-serif-editorial text-2xl">${titles[i]}</h3><div class="g-grid part-grid">${groups[i].map(partCard).join("")}</div>`;
+    }).join("");
+    return metrics([["Presupuesto pendiente",cop(sum(groups[0],"budget"))],["Compras realizadas",cop(sum(rows.filter(r=>stepOf(r)>0),"cost"))],["Mano de obra",cop(sum(rows,"labor"))]])+
+      `<div class="g-line">${hint("Odómetro actual · "+km(S.data.moto[0]?.km_actual))}${go("home","Ir al odómetro")}</div>
+      <div class="part-filters" role="group" aria-label="Filtrar compras">${filters}</div>`+
+      (content||hint(rows.length?"Sin registros en este estado.":"Usa + Compra para planear un repuesto o registrar uno que ya instalaste."))+
+      hint("La vida útil es una estimación según el kilometraje que indiques. Registra el retiro al reemplazar una pieza para conservar su historial y cerrar el aviso.");
+  }
+  function partFields(r,input,num,pick,now,advance){
+    const phase=stepOf(r)+(advance?1:0);
+    const date=(key,label)=>input(key,label,"date","max="+now,advance?now:"");
+    return pick("stage","Estado",phases,phases[phase])+input("brand","Marca o referencia")+
+      pick("priority","Prioridad",priorities,"Media")+num("budget","Presupuesto opcional (COP)")+
+      `<fieldset data-step="1"><legend>Compra</legend><div class="grid2">${date("date","Fecha de compra")}${num("cost","Precio de compra (COP)")}</div>
+      ${input("store","Tienda o proveedor")}</fieldset>
+      <fieldset data-step="2"><legend>Instalación</legend><div class="grid2">
+      ${date("installed","Fecha de instalación")}${num("startKm","Odómetro al instalar (km)","placeholder=17000",advance?S.data.moto[0]?.km_actual:"")}
+      ${num("life","Vida útil estimada (km)","placeholder=10000")}${num("labor","Mano de obra adicional (COP)")}
+      </div><output class="g-hint" aria-live="polite"></output>${input("workshop","Taller")}</fieldset>
+      <fieldset data-step="3"><legend>Retiro</legend><div class="grid2">${date("removed","Fecha de retiro")}${num("endKm","Odómetro al retirar (km)","",advance?S.data.moto[0]?.km_actual:"")}</div></fieldset>
+      <div class="part-help">${hint("Finanzas suma el precio en la fecha de compra y la mano de obra en la de instalación. Evita repetir esos valores en Mantenimiento.")}</div>`;
+  }
+  function partForm(form){
+    const f=form.elements;
+    function update(){
+      const phase=phases.indexOf(f.stage.value);
+      for(const group of form.querySelectorAll("[data-step]")){
+        group.disabled=group.hidden=phase<Number(group.dataset.step);
+      }
+      for(const key of ["date","cost","installed","startKm","life","removed","endKm"])f[key].required=true;
+      f.life.min=1;
+      f.installed.min=f.date.value;
+      f.removed.min=f.installed.value;
+      f.endKm.min=f.startKm.value||0;
+      const target=f.startKm.valueAsNumber+f.life.valueAsNumber;
+      form.querySelector("output").textContent=Number.isFinite(target)&&f.life.valueAsNumber>0?
+        "Cambio previsto a los "+km(target)+" · Aviso desde "+km(Math.max(f.startKm.valueAsNumber,target-500)):
+        "Indica los kilómetros de instalación y la duración estimada para calcular el próximo cambio.";
+    }
+    form.addEventListener("input",update);update();
+  }
+  function validatePart(r,x){
+    const phase=phases.indexOf(x.stage);
+    delete x.stage;
+    x.done=phase>0?"Sí":"No";
+    if(phase>0&&(!x.date||x.cost==null))throw Error("Indica la fecha y el precio de compra.");
+    if(phase>=2){
+      if(!x.installed||x.installed<x.date||x.startKm==null||!(x.life>0))throw Error("Revisa la instalación y la vida útil.");
+      if(changeAt(x)>2147483647)throw Error("El kilometraje previsto excede el límite del odómetro.");
+    }
+    if(phase===3&&(!x.removed||x.removed<x.installed||x.endKm==null||x.endKm<x.startKm))throw Error("Revisa los datos del retiro.");
+    if(phase<stepOf(r)&&!confirm("Al retroceder de estado se borrarán los datos de las etapas posteriores y se ajustarán los gastos. ¿Continuar?"))throw Error("Cambio cancelado.");
+  }
+
   function card(r){
     const info=[
       ["Marca",r.brand],["Modelo",r.model],["Placa",r.plate],["Cilindraje",r.cc&&r.cc+" cc"],["Color",r.color],
       ["Fecha",r.date&&dateText(r.date)],["Odómetro",r.odo!=null&&km(r.odo)],["Cantidad",r.liters&&Number(r.liters).toLocaleString("es-CO")+" L"],
       ["Tanque lleno",r.full],["Recorrido",r.distance&&km(r.distance)],["Costo",r.cost!=null&&cop(r.cost)],
       ["Vence",r.due&&dateText(r.due)],["Próxima lectura",r.target!=null&&km(r.target)],["Presupuesto",r.budget!=null&&cop(r.budget)],
-      ["Prioridad",r.priority],["Comprado",r.kind==="shop"&&r.done],["Completado",r.kind==="alerts"&&r.done]
+      ["Prioridad",r.priority],["Completado",r.kind==="alerts"&&r.done]
     ].filter(([,v])=>v);
     return `<article class="glass-box g-card">
       ${r.photo?`<img class="g-photo" data-photo="${esc(r.photo)}" alt="${esc(r.title)}">`:""}
@@ -173,11 +282,8 @@ const garage=(()=>{
     if(k==="alerts")return heading+hint("Los avisos se destacan en Resumen desde 30 días o 500 km antes del plazo.")+
       `<section class="glass-box g-card">${notice(reminders())}</section>`+
       (rows.length?`<h3>Mis recordatorios</h3><div class="g-grid">${rows.map(card).join("")}</div>`:"");
-    if(k==="shop"){
-      const pending=rows.filter(r=>r.done!=="Sí");
-      intro=metrics([["Pendientes",pending.length],["Presupuesto pendiente",cop(sum(pending,"budget"))],["Compras realizadas",cop(sum(rows.filter(r=>r.done==="Sí"),"cost"))]]);
-      rows.sort((a,b)=>a.done.localeCompare(b.done)||priorities.indexOf(a.priority)-priorities.indexOf(b.priority));
-    }else rows.sort((a,b)=>k==="docs"?a.due.localeCompare(b.due):(b.date||"").localeCompare(a.date||"")||b.odo-a.odo);
+    if(k==="shop")return heading+purchases(rows);
+    rows.sort((a,b)=>k==="docs"?a.due.localeCompare(b.due):(b.date||"").localeCompare(a.date||"")||b.odo-a.odo);
     if(k==="trip")intro=metrics([["Viajes",rows.length],["Distancia",km(sum(rows,"distance"))],["Gastos adicionales",cop(sum(rows,"cost"))]]);
     if(k==="service")intro=hint("Controla llantas, frenos, cadena, bujía y batería. Guarda cada revisión una sola vez para evitar duplicar gastos.");
     if(k==="docs")intro=hint("Registra el SOAT, la revisión tecnomecánica, impuestos y otros vencimientos.");
@@ -196,6 +302,8 @@ const garage=(()=>{
       const b=e.target.closest("button");
       if(!b)return;
       const d=b.dataset;
+      if(d.phase!=null){partFilter=d.phase;renderDetail();return}
+      if(d.advance){editor(items.find(r=>uid(r.id)===d.advance),true);return}
       if(d.goto){
         api.tab=d.goto;render();
         $(".g-nav [aria-current=page]")?.focus({preventScroll:true});
@@ -216,7 +324,7 @@ const garage=(()=>{
       const url=URL.createObjectURL(data);urls.push(url);img.src=url;
     }catch{img.alt="Foto no disponible"}
   }
-  function editor(r){
+  function editor(r,advance=false){
     if(!r||S.writing||S.pending.has("personal")||S.errors.personal)return;
     const k=r.kind,dlg=$("#garageEditor"),now=bikeDay();
     const input=(key,label,type="text",attrs="",fallback="")=>field(key,label,r[key]??fallback,type,attrs+(type==="text"?" maxlength=120":""));
@@ -226,13 +334,13 @@ const garage=(()=>{
     let fields=types[k]?pick("type","Categoría",types[k]):"";
     if(k!=="fuel")fields+=input("title",k==="profile"?"Nombre de la moto":k==="trip"?"Ruta · origen y destino":types[k]?"Nombre opcional":"Nombre","text",types[k]?"":"required");
     if(k==="profile")fields+=input("brand","Marca")+input("model","Modelo y año")+input("plate","Placa")+num("cc","Cilindraje (cc)")+input("color","Color");
-    if(["fuel","money","service","trip","shop"].includes(k))fields+=input("date",k==="shop"?"Fecha de compra":"Fecha","date","max="+now+(k==="shop"?"":" required"),k==="shop"?"":now);
+    if(["fuel","money","service","trip"].includes(k))fields+=input("date","Fecha","date","max="+now+" required",now);
     if(k==="fuel"||k==="service")fields+=num("odo","Odómetro (km)",k==="fuel"?"required":"",S.data.moto[0]?.km_actual);
     if(k==="fuel")fields+=num("liters","Litros","required step=0.001")+pick("full","¿Tanque lleno?",yes,"Sí");
     if(k==="trip")fields+=num("distance","Distancia (km)","required step=0.1");
-    if(k==="shop")fields+=pick("priority","Prioridad",priorities,"Media")+num("budget","Presupuesto (COP)","required")+pick("done","¿Comprado?",yes);
+    if(k==="shop")fields+=partFields(r,input,num,pick,now,advance);
     if(k==="alerts")fields+=pick("done","¿Completado?",yes);
-    if(["fuel","money","service","trip","shop"].includes(k))fields+=num("cost",k==="trip"?"Gasto adicional sin tanqueadas (COP)":"Costo real (COP)",["fuel","money"].includes(k)?"required":"");
+    if(["fuel","money","service","trip"].includes(k))fields+=num("cost",k==="trip"?"Gasto adicional sin tanqueadas (COP)":"Costo real (COP)",["fuel","money"].includes(k)?"required":"");
     if(["alerts","docs","service"].includes(k))fields+=input("due",k==="docs"?"Vencimiento":"Próxima fecha","date",k==="docs"?"required":"");
     if(["service","alerts"].includes(k))fields+=num("target","Avisar al llegar a (km)");
     if(["docs","trip","shop"].includes(k))fields+=input("link","Enlace opcional (https)","url","maxlength=600");
@@ -242,6 +350,7 @@ const garage=(()=>{
       <div class="grid2">${fields}</div>${area("note","Notas",r.note,"maxlength=1500 rows=3")}
       <p role="alert"></p><div class="g-line">${r.id?button("data-remove","Eliminar"):""}<button class="pill-btn pill-primary" type="submit">Guardar</button></div></form>`;
     const form=dlg.querySelector("form");
+    if(k==="shop")partForm(form);
     dlg.oncancel=e=>{if(S.writing)e.preventDefault()};
     form.querySelector("[data-cancel]").onclick=()=>dlg.close();
     if(r.id)form.querySelector("[data-remove]").onclick=()=>{if(confirm("¿Eliminar este registro de Mi moto?"))persist(r,form,true)};
@@ -251,7 +360,7 @@ const garage=(()=>{
   function values(r,form){
     const kind=r.kind,x={kind};
     for(const el of form.elements){
-      if(!el.name||el.type==="file"||el.type==="checkbox")continue;
+      if(el.matches(":disabled")||!el.name||el.type==="file"||el.type==="checkbox")continue;
       const v=el.value.trim();
       if(v)x[el.name]=el.type==="number"?Number(v):v;
     }
@@ -260,7 +369,7 @@ const garage=(()=>{
     if(x.link&&!httpsUrl(x.link))throw Error("Usa un enlace que empiece por https://");
     if(kind==="alerts"&&!x.due&&x.target==null)throw Error("Indica una fecha o un kilometraje.");
     if(kind==="service"&&x.target!=null&&x.odo!=null&&x.target<=x.odo)throw Error("La próxima lectura debe superar la de la revisión.");
-    if(kind==="shop"&&x.done==="Sí"&&(!x.date||x.cost==null))throw Error("Indica la fecha y el valor de la compra.");
+    if(kind==="shop")validatePart(r,x);
     if(kind==="trip"&&!x.distance)throw Error("Indica la distancia recorrida.");
     if(kind==="fuel"){
       if(!x.liters)throw Error("Indica los litros.");
@@ -299,6 +408,7 @@ const garage=(()=>{
       uploaded=null;
       const remaining=api.raw.filter(row=>row.id!==r.id);
       split(saved?[saved,...remaining]:remaining);
+      if(r.kind==="shop")partFilter="all";
       dlg.close();render();toast(remove?"Registro eliminado.":"Guardado en Mi moto.");
       if(r.photo?.startsWith(owner+"/garage-")&&r.photo!==next?.photo&&!items.some(x=>x.photo===r.photo)){
         const {error}=await bucket.remove([r.photo]);
