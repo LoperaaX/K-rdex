@@ -60,3 +60,14 @@ para restaurarlas en la misma cuenta.
 **Importar** acepta copias de las versiones 2, 3, 4 y 5. Actualiza los registros que
 coinciden con la copia y conserva los demás. Si el respaldo contiene el estado de
 la moto, actualiza el registro de la moto actual.
+
+## Mi moto
+
+En **Personal → Mi moto**, el resumen reúne el odómetro, los servicios y los avisos de los próximos 30 días o 500 km. Los avisos se consultan dentro de la página. En celular, el selector de sección permite cambiar de vista.
+
+- **Garaje** guarda la ficha de la moto. **Viajes** permite adjuntar una foto por recorrido.
+- **Combustible** calcula km/L entre llenados completos, incluidas las cargas parciales intermedias. Las lecturas de tanqueadas no sustituyen el odómetro diario.
+- **Finanzas** suma las tanqueadas, las compras realizadas, las revisiones, los mantenimientos realizados y los gastos adicionales del viaje. Registra cada gasto una sola vez. Si un mantenimiento no tiene fecha, se usa la de creación. El costo por kilómetro divide los gastos del mes entre el recorrido registrado. **Estadísticas** cubre seis meses.
+- **Mantenimiento** conserva el historial previo y añade revisiones por componente. Al registrar una nueva revisión del mismo componente se reemplaza el aviso anterior. **Documentos** y **Recordatorios** admiten plazos propios.
+
+La ampliación utiliza registros de `kx_personal` con categoría reservada `Kárdex · Mi moto · v1`. Se separan al cargar y se reincorporan al exportar. Las imágenes se guardan en el depósito privado de moto con prefijo de usuario y nombre `garage-UUID`. El respaldo JSON contiene sus rutas, no los archivos. No se necesitan nuevas migraciones si ya está instalada la bitácora.

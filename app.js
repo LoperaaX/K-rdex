@@ -117,12 +117,14 @@ function resetFilters(){
   S.bookSection=""; S.bookPage="";
 }
 function switchSpace(space,view){
+  garage.tab="home";
   resetFilters(); S.space=space==="uni"?"uni":space==="personal"?"personal":"soporte";
   S.view=view||(isUni()?"resumen":"all"); root.dataset.space=S.space;
   if(S.user)local.set("kx-space-"+S.user.id,S.space);
   render();
 }
 function changeView(v){
+  if(v==="mantenimiento")garage.tab="home";
   clearSelection(); S.view=v; S.chip=""; S.q=""; S.day=""; $("#q").value="";
   render();
 }
@@ -266,8 +268,8 @@ async function load(keys=Object.keys(table)){
     try{
       const rows=await readAll(k);
       if(epoch===S.epoch){
-        S.data[k]=rows;
-        prepareSearchWhenIdle(k,rows,epoch);
+        S.data[k]=k==="personal"?garage.split(rows):rows;
+        prepareSearchWhenIdle(k,S.data[k],epoch);
       }
     }
     catch(e){
@@ -289,6 +291,7 @@ async function load(keys=Object.keys(table)){
   }));
 }
 function session(user){
+  if(S.user?.id!==user?.id)garage.reset();
   if(!user){
     ++S.epoch; S.user=null; S.data=emptyData(); S.errors={}; S.steps.clear();
     clearSelection(); S.edit=null; S.writing=false; S.pending.clear(); S.missingNotebookTables.clear(); listCache=null;
@@ -418,7 +421,7 @@ function rowHtml(k,r,showTaskType=false){
 function visibleTables(){
   if(isTodayView())return Object.values(todayCardTables).flat();
   if(isNotebookView())return ["materia","clase","tarea",...notebookTables];
-  if(isMotoView())return ["mantenimiento","moto","rodaje"];
+  if(isMotoView())return ["mantenimiento","moto","rodaje","personal"];
   if(isPersonal())return ["personal","moto","compras"];
   if(isUni())return ["materia","clase","tarea"];
   return ["soporte"];
@@ -1261,9 +1264,11 @@ function motoHome(){
   return `<section class="moto-panel" aria-labelledby="moto-panel-title">
     <header class="moto-panel-heading">
       <h1 id="moto-panel-title" class="font-serif-editorial text-4xl text-white">Mi moto</h1>
-      <span class="pill-tag">Seguimiento fijo</span>
+      ${garage.badge()}
     </header>
-    <form id="moto-odometer" class="glass-box moto-odometer">
+    ${garage.nav()}
+    ${garage.body(stats)}
+    ${garage.tab==="home"?`<form id="moto-odometer" class="glass-box moto-odometer">
       <label for="moto-km">Odómetro actual</label>
       <div class="moto-odometer-controls">
         <div class="moto-odometer-input">
@@ -1273,12 +1278,12 @@ function motoHome(){
         </div>
         <button type="submit" class="pill-btn pill-primary" ${odometerDisabled?"disabled":""}>Actualizar km</button>
       </div>
-    </form>
-    ${S.pending.has("mantenimiento")?"<p>Cargando mantenimiento…</p>":S.errors.mantenimiento?"":stop?
+    </form>`:""}
+    ${["home","service"].includes(garage.tab)?`${S.pending.has("mantenimiento")?"<p>Cargando mantenimiento…</p>":S.errors.mantenimiento?"":stop?
       serviceStopHtml(stop,currentKm,stats.pace):`<div class="moto-service-grid">
         ${services.map(({kind,record})=>recurringServiceCard(kind,record,currentKm,stats.pace)).join("")}
       </div>`}
-    ${rideLogHtml(stats)}
+    ${rideLogHtml(stats)}`:""}
   </section>`;
 }
 function latestRecurringService(kind){
@@ -1641,7 +1646,7 @@ async function toggleCompra(id){
 function renderDetail(){
   const r = current(), k = S.selected?.k;
   const readingClass = !!r && k === "clase";
-  $("#recordList").hidden = readingClass||isTodayView()||isNotebookView();
+  $("#recordList").hidden = readingClass||isTodayView()||isNotebookView()||(isMotoView()&&!r&&garage.tab!=="service");
   let html;
   if(isTodayView()){
     html=todayHome();
@@ -1688,7 +1693,8 @@ function renderDetail(){
   }
   const alert=loadAlert();
   $("#detail").innerHTML = (isTodayView()?`<div id="today-errors">${alert}</div>`:alert) +
-    (isMotoView()?motoHome():"") + html;
+    (isMotoView()&&!r?motoHome():"") + html;
+  if(isMotoView()&&!r)garage.bind();
   const odometer=$("#moto-odometer");
   if(odometer)odometer.onsubmit=saveMotoOdometer;
   const form = $("#qsForm");
@@ -2408,7 +2414,7 @@ function exportData(){
   if(S.loading||Object.keys(S.errors).length)return toast("Carga todos los datos antes de exportar.");
   const data={version:notebookTables.every(k=>S.missingNotebookTables.has(k))?4:BACKUP_VERSION,fecha:today()};
   for(const kind of BACKUP_ORDER){
-    if(!S.missingNotebookTables.has(kind))data[table[kind]]=S.data[kind];
+    if(!S.missingNotebookTables.has(kind))data[table[kind]]=kind==="personal"?S.data.personal.concat(garage.raw):S.data[kind];
   }
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download=`kardex-${today()}.json`;
@@ -2565,6 +2571,7 @@ async function act(a){
     const classId=readingClass ? uid(r?.id) : "";
     clearSelection();
     render();
+    if(isMotoView())return focusDetail();
     if(readingClass){
       const classRow=[...document.querySelectorAll('#items [data-open="clase"]')]
         .find(row=>row.dataset.id===classId);

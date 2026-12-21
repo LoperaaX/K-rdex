@@ -774,3 +774,43 @@ dialog::backdrop {
   .moto-service-grid { grid-template-columns: minmax(0, 1fr); }
   .moto-stop-services { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Mi moto */
+.moto-panel {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.moto-panel-heading,.g-line {justify-content:space-between}
+.g-nav,.g-line,.g-info {display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}
+.g-nav {border-block:1px solid var(--line);padding-block:.85rem}
+.g-nav .pill-btn,.g-line .pill-btn {min-height:2.35rem}
+.g-nav .pill-btn:not([aria-current="page"]) {background:transparent;border-color:transparent}
+.g-nav .pill-btn:hover {border-color:var(--accent)}
+.g-metrics,.g-grid {display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.g-metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+.g-card,.g-metrics>div {padding:1.1rem;min-width:0}
+.g-card {display:grid;gap:.85rem;align-content:start}
+.g-card h2,.g-card h3 {font-weight:600;color:var(--accent)}
+.g-card .g-line+.g-line {border-top:1px solid var(--line);padding-top:.85rem}
+.g-hint,.g-metrics dt,.g-info dt {font-size:.8rem;color:var(--muted);white-space:pre-wrap}
+.g-metrics dd {font-size:clamp(1.6rem,2.5vw,2.25rem);line-height:1.2;margin-top:.4rem}
+.g-info {gap:1rem 1.5rem;font-size:.9rem}
+.g-photo {width:100%;max-height:22rem;border-radius:1rem;object-fit:contain;background:var(--line)}
+.g-bar {display:grid;grid-template-columns:minmax(4rem,auto) 1fr auto;align-items:center;gap:.6rem;font-size:.78rem}
+.g-bar div,.g-bar i {height:.45rem;display:block;border-radius:1rem;background:var(--line)}
+.g-bar i {background:var(--accent)}
+#garageEditor form {display:grid;gap:1rem;padding:1.3rem}
+#garageEditor .field {min-width:0}
+#garageEditor input,#garageEditor select,#garageEditor textarea {width:100%;min-width:0}
+#garageEditor input[type=checkbox] {width:auto}
+#garageEditor [role=alert] {color:light-dark(#a12d22,#ff9e8e)}
+#garageEditor [data-remove] {margin-right:auto}
+.g-mobile {display:none}
+.g-card h2,.g-card h3 {font-size:1.05rem}
+@media(max-width:600px){
+  .g-mobile {display:block}
+  .g-mobile select {width:100%;font-size:1rem}
+  .g-nav {display:none}
+  .g-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g-metrics>div {padding:.8rem}
+  .g-metrics>div:last-child:nth-child(odd) {grid-column:1/-1}
+  .g-metrics dd {font-size:1.35rem}
+  #garageEditor input,#garageEditor select {font-size:1rem}
+}
